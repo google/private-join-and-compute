@@ -16,10 +16,13 @@
 #ifndef PRIVATE_JOIN_AND_COMPUTE_INTERNAL_UTIL_FILE_H_
 #define PRIVATE_JOIN_AND_COMPUTE_INTERNAL_UTIL_FILE_H_
 
+#include <cstdint>
 #include <initializer_list>
 #include <string>
+#include <vector>
 
 #include "absl/strings/string_view.h"
+#include "absl/time/time.h"
 #include "private_join_and_compute/util/status.inc"
 
 namespace private_join_and_compute {
@@ -50,6 +53,32 @@ Status RecursivelyCreateDir(absl::string_view dir_name);
 // Returns Status::OK for success.
 // Error code in case of an error depends on the underlying implementation.
 Status RecursivelyDeleteDir(absl::string_view dir_name);
+
+// Returns the entire contents of a file, which may contain binary data.
+// Returns NotFound if the file does not exist.
+StatusOr<std::string> GetFileContents(absl::string_view file_name);
+
+// Creates or truncates a file and writes `content` to it. The write is not
+// atomic: write to a temporary file and RenameFile() it for that.
+Status SetFileContents(absl::string_view file_name, absl::string_view content);
+
+// Returns the paths matching the glob `pattern` (e.g. "/dir/*.txt"), in
+// unspecified order. Returns an empty vector, not an error, if nothing matches
+// or the directory does not exist.
+StatusOr<std::vector<std::string>> MatchFiles(absl::string_view pattern);
+
+// Returns the last modification time of a file or directory.
+// Returns NotFound if it does not exist.
+StatusOr<absl::Time> GetModificationTime(absl::string_view file_name);
+
+// Returns the part of `path` after the final '/' (or `path` itself if it
+// contains no '/', and empty string if `path` ends with '/').
+std::string Basename(absl::string_view path);
+
+// Returns the size in bytes of the regular file at `file_name`.
+// Returns NotFound if it does not exist and FailedPrecondition if it is a
+// directory.
+StatusOr<int64_t> GetFileSize(absl::string_view file_name);
 
 class File {
  public:

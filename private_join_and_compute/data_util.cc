@@ -16,7 +16,9 @@
 #include "private_join_and_compute/data_util.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <random>
@@ -30,6 +32,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/util/status.inc"
 
@@ -54,14 +57,6 @@ std::string GetRandomAlphaNumericString(size_t length) {
 
 // Utility functions to convert a line to CSV format, and parse a CSV line into
 // columns safely.
-
-char* strndup_with_new(const char* the_string, size_t max_length) {
-  if (the_string == nullptr) return nullptr;
-
-  char* result = new char[max_length + 1];
-  result[max_length] = '\0';  // terminate the string because strncpy might not
-  return strncpy(result, the_string, max_length);
-}
 
 void SplitCSVLineWithDelimiter(char* line, char delimiter,
                                std::vector<char*>* cols) {
@@ -116,13 +111,12 @@ void SplitCSVLineWithDelimiterForStrings(const std::string& line,
                                          std::vector<std::string>* cols) {
   // Unfortunately, the interface requires char* instead of const char*
   // which requires copying the string.
-  char* cline = strndup_with_new(line.c_str(), line.size());
+  std::string cline = line;
   std::vector<char*> v;
-  SplitCSVLineWithDelimiter(cline, delimiter, &v);
+  SplitCSVLineWithDelimiter(cline.data(), delimiter, &v);
   for (char* str : v) {
     cols->push_back(str);
   }
-  delete[] cline;
 }
 
 // Escapes a string for CSV file writing. By default, this will surround each
@@ -227,7 +221,7 @@ auto GenerateRandomDatabases(int64_t server_data_size, int64_t client_data_size,
                          intersection_sum);
 }
 
-Status WriteServerDatasetToFile(const std::vector<std::string>& server_data,
+Status WriteServerDatasetToFile(absl::Span<const std::string> server_data,
                                 absl::string_view server_data_filename) {
   // Open file.
   std::ofstream server_data_file;
@@ -256,8 +250,8 @@ Status WriteServerDatasetToFile(const std::vector<std::string>& server_data,
 }
 
 Status WriteClientDatasetToFile(
-    const std::vector<std::string>& client_identifiers,
-    const std::vector<int64_t>& client_associated_values,
+    absl::Span<const std::string> client_identifiers,
+    absl::Span<const int64_t> client_associated_values,
     absl::string_view client_data_filename) {
   if (client_associated_values.size() != client_identifiers.size()) {
     return InvalidArgumentError(

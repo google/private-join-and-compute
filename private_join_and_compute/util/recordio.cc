@@ -16,21 +16,24 @@
 #include "private_join_and_compute/util/recordio.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
-#include <list>
 #include <memory>
 #include <queue>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/log/log.h"
+#include "absl/memory/memory.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/types/span.h"
+#include "private_join_and_compute/util/file.h"
 #include "private_join_and_compute/util/status.inc"
 #include "src/google/protobuf/io/coded_stream.h"
 #include "src/google/protobuf/io/zero_copy_stream_impl_lite.h"
@@ -58,7 +61,7 @@ StatusOr<uint32_t> ExtractVarint32(File* file) {
     }
 
     bytes_read += maybe_last_byte.value();
-    if (!(bytes_read.data()[current_byte] & 0x80)) {
+    if (!(bytes_read[current_byte] & 0x80)) {
       break;
     }
     current_byte++;
@@ -470,7 +473,7 @@ class ShardingWriterImpl : public ShardingWriter<T> {
       PJC_RETURN_IF_ERROR(WriteCacheToFile());
     }
     bytes_written_ += raw_record.size();
-    cache_.push_back(std::string(raw_record));
+    cache_.push_back({get_key_(raw_record), std::string(raw_record)});
     return OkStatus();
   }
 
@@ -478,20 +481,22 @@ class ShardingWriterImpl : public ShardingWriter<T> {
   Status WriteCacheToFile() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
     if (!healthy_) return AlreadyUnhealthyError();
     if (cache_.empty()) return OkStatus();
-    cache_.sort([this](absl::string_view r1, absl::string_view r2) {
-      return get_key_(r1) < get_key_(r2);
-    });
+    std::stable_sort(cache_.begin(), cache_.end(),
+                     [](const std::pair<T, std::string>& r1,
+                        const std::pair<T, std::string>& r2) {
+                       return r1.first < r2.first;
+                     });
     if (!record_writer_->Open(current_fname_).ok()) {
       healthy_ = false;
       return InternalError(
           absl::StrCat("Cannot open ", current_fname_, " for writing."));
     }
     Status status = absl::OkStatus();
-    for (absl::string_view r : cache_) {
+    for (const auto& [_, r] : cache_) {
       if (!record_writer_->Write(r).ok()) {
         healthy_ = false;
         status = InternalError(
-            absl::StrCat("Cannot write record ", r, " to ", current_fname_));
+            absl::StrCat("Cannot write record to ", current_fname_));
 
         break;
       }
@@ -529,7 +534,7 @@ class ShardingWriterImpl : public ShardingWriter<T> {
   std::unique_ptr<RecordWriter> record_writer_ ABSL_GUARDED_BY(mutex_);
   std::string fnames_prefix_ ABSL_GUARDED_BY(mutex_);
   const int32_t max_bytes_ ABSL_GUARDED_BY(mutex_);
-  std::list<std::string> cache_ ABSL_GUARDED_BY(mutex_);
+  std::vector<std::pair<T, std::string>> cache_ ABSL_GUARDED_BY(mutex_);
   int32_t bytes_written_ ABSL_GUARDED_BY(mutex_);
   int32_t current_file_idx_ ABSL_GUARDED_BY(mutex_);
   std::string current_fname_ ABSL_GUARDED_BY(mutex_);

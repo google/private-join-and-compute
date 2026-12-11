@@ -299,6 +299,10 @@ TEST_F(CamenischShoupTest, TestEncryptWithRandFailsForInvalidRandomness) {
 }
 
 TEST_F(CamenischShoupTest, TestEncryptWithDifferentRandoms) {
+  CamenischShoupKey key = GenerateCamenischShoupKey(
+      &ctx_, /*n_length_bits=*/64, S, /*vector_encryption_length=*/1);
+  private_cam_shoup_ = std::make_unique<PrivateCamenischShoup>(
+      &ctx_, key.n, key.s, key.g, key.ys, key.xs);
   ASSERT_OK_AND_ASSIGN(CamenischShoupCiphertext ct1,
                        private_cam_shoup_->Encrypt({ctx_.CreateBigNum(2)}));
   ASSERT_OK_AND_ASSIGN(CamenischShoupCiphertext ct2,

@@ -229,9 +229,9 @@ class IsOkMatcher {
 // Returns a gMock matcher that matches a StatusOr<> whose status is
 // OK and whose value matches the inner matcher.
 template <typename InnerMatcher>
-IsOkAndHoldsMatcher<typename std::decay<InnerMatcher>::type> IsOkAndHolds(
+IsOkAndHoldsMatcher<std::decay_t<InnerMatcher> > IsOkAndHolds(
     InnerMatcher&& inner_matcher) {
-  return IsOkAndHoldsMatcher<typename std::decay<InnerMatcher>::type>(
+  return IsOkAndHoldsMatcher<std::decay_t<InnerMatcher> >(
       std::forward<InnerMatcher>(inner_matcher));
 }
 

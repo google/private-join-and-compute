@@ -134,7 +134,8 @@ TEST(ProcessRecordFileTest, TestCustomSortKey) {
   writeValues(input_file);
 
   auto get_sorting_key_function = [](absl::string_view raw_record) {
-    return ProtoUtils::FromString<StringValueProto>(raw_record).value();
+    return std::string(
+        ProtoUtils::FromString<StringValueProto>(raw_record).value());
   };
   auto status =
       process_file_util::ProcessRecordFile<IntValueProto, StringValueProto>(

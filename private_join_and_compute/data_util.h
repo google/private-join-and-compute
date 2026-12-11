@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/match.pb.h"
 #include "private_join_and_compute/util/status.inc"
@@ -66,13 +67,13 @@ auto GenerateRandomDatabases(int64_t server_data_size, int64_t client_data_size,
         std::pair<std::vector<std::string>, std::vector<int64_t>>, int64_t>>;
 
 // Write Server Dataset to the specified file in CSV format.
-Status WriteServerDatasetToFile(const std::vector<std::string>& server_data,
+Status WriteServerDatasetToFile(absl::Span<const std::string> server_data,
                                 absl::string_view server_data_filename);
 
 // Write Client Dataset to the specified file in CSV format.
 Status WriteClientDatasetToFile(
-    const std::vector<std::string>& client_identifiers,
-    const std::vector<int64_t>& client_associated_values,
+    absl::Span<const std::string> client_identifiers,
+    absl::Span<const int64_t> client_associated_values,
     absl::string_view client_data_filename);
 
 // Read Server Dataset from the specified file, which should be in CSV format.

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/proto/camenisch_shoup.pb.h"
 #include "private_join_and_compute/crypto/proto/proto_util.h"
@@ -90,8 +91,8 @@ std::map<std::pair<int, int>, BigNum> GetDecryptPrecomp(
 // Computes (1 + powers[1])^message via binomial expansion (message=m):
 // 1 + mn + C(m, 2)n^2 + ... + C(m, s)n^s mod n^(s + 1).
 BigNum ComputeByBinomialExpansion(Context* ctx,
-                                  const std::vector<BigNum>& precomp,
-                                  const std::vector<BigNum>& powers,
+                                  absl::Span<const BigNum> precomp,
+                                  absl::Span<const BigNum> powers,
                                   const BigNum& message) {
   // Refer to Section 4.2 Optimizations of Encryption from the Damgaard-Jurik
   // cryptosystem paper.
@@ -111,10 +112,10 @@ BigNum ComputeByBinomialExpansion(Context* ctx,
 }
 
 StatusOr<CamenischShoupCiphertext> CommonEncryptWithRand(
-    Context* ctx, const std::vector<BigNum>& ms, const BigNum& r,
-    const BigNum& n, const BigNum& n_to_s, const std::vector<BigNum>& precomp,
+    Context* ctx, absl::Span<const BigNum> ms, const BigNum& r, const BigNum& n,
+    const BigNum& n_to_s, const std::vector<BigNum>& precomp,
     const std::vector<BigNum>& powers, const FixedBaseExp* g_fbe,
-    const std::vector<std::unique_ptr<FixedBaseExp>>& ys_fbe,
+    absl::Span<const std::unique_ptr<FixedBaseExp>> ys_fbe,
     const BigNum& modulus) {
   if (ms.size() > ys_fbe.size()) {
     return InvalidArgumentError(absl::StrCat(
@@ -147,10 +148,10 @@ StatusOr<CamenischShoupCiphertext> CommonEncryptWithRand(
 }
 
 StatusOr<CamenischShoupCiphertextWithRand> CommonEncryptAndGetRand(
-    Context* ctx, const std::vector<BigNum>& ms, const BigNum& n,
+    Context* ctx, absl::Span<const BigNum> ms, const BigNum& n,
     const BigNum& n_to_s, const std::vector<BigNum>& precomp,
     const std::vector<BigNum>& powers, const FixedBaseExp* g_fbe,
-    const std::vector<std::unique_ptr<FixedBaseExp>>& ys_fbe,
+    absl::Span<const std::unique_ptr<FixedBaseExp>> ys_fbe,
     const BigNum& modulus) {
   for (const BigNum& m : ms) {
     if (!m.IsNonNegative()) {
@@ -373,7 +374,7 @@ StatusOr<CamenischShoupCiphertext> PublicCamenischShoup::Encrypt(
 }
 
 StatusOr<CamenischShoupCiphertextWithRand>
-PublicCamenischShoup::EncryptAndGetRand(const std::vector<BigNum>& ms) {
+PublicCamenischShoup::EncryptAndGetRand(absl::Span<const BigNum> ms) {
   return CommonEncryptAndGetRand(ctx_, ms, n_, n_to_s_, encryption_precomp_,
                                  powers_of_n_, g_fbe_.get(), ys_fbe_, modulus_);
 }
@@ -467,7 +468,7 @@ PrivateCamenischShoup::EncryptAndGetRand(const std::vector<BigNum>& ms) {
 }
 
 StatusOr<CamenischShoupCiphertext> PrivateCamenischShoup::EncryptWithRand(
-    const std::vector<BigNum>& ms, const BigNum& r) {
+    absl::Span<const BigNum> ms, const BigNum& r) {
   return CommonEncryptWithRand(ctx_, ms, r, n_, n_to_s_, encryption_precomp_,
                                powers_of_n_, g_fbe_.get(), ys_fbe_, modulus_);
 }

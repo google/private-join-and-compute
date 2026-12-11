@@ -60,7 +60,7 @@ class MontBigNum {
 
   // Overloads *= operator to multiply this with another MontBigNum objects.
   // Returns a MontBigNum whose value is (a * b).
-  inline MontBigNum& operator*=(const MontBigNum& other) {
+  MontBigNum& operator*=(const MontBigNum& other) {
     return this->MulInPlace(other);
   }
 
@@ -73,9 +73,7 @@ class MontBigNum {
   // Overloads inequality operator. Returns true if two MontBigNums differ.
   // Fails if other is not created with the same MontContext used to create this
   // MontBigNum.
-  inline bool operator!=(const MontBigNum& other) const {
-    return !(*this == other);
-  }
+  bool operator!=(const MontBigNum& other) const { return !(*this == other); }
 
   // Serializes this without converting to BigNum.
   std::string ToBytes() const;

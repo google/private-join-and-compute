@@ -180,18 +180,9 @@ public final class EcCommutativeCipher extends EcCommutativeCipherBase {
   /**
    * Hashes bytes to a point on the elliptic curve y^2 = x^3 + ax + b over a prime field.
    *
-   * <p>// copybara:strip_begin(Remove sensitive comment) This implementation matches the C++
-   * version: privacy/blinders/cpp/public/ec_commutative_cipher.h. // copybara:strip_end
-   *
    * <p>To hash byteId to a point on the curve, the algorithm first computes an integer hash value x
    * = h(byteId) and determines whether x is the abscissa of a point on the elliptic curve y^2 = x^3
    * + ax + b. If so, we take the positive square root of y^2. If not, set x = h(x) and try again.
-   *
-   * <p>// copybara:strip_begin(Remove sensitive comment)
-   *
-   * <p>Security: The number of operations required to hash an input depends on the input, which
-   * could lead to a timing attack: http://en.wikipedia.org/wiki/Timing_attack. //
-   * copybara:strip_end
    *
    * @param byteId the value to hash into the curve
    * @return a point on the curve encoded in compressed form as defined in ANSI X9.62 ECDSA

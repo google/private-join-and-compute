@@ -51,7 +51,8 @@ class PrivateIntersectionSumProtocolClientImpl : public ProtocolClient {
   //
   // If the ServerMessage is ServerRoundOne, a ClientRoundOne will be sent on
   // the message sink, containing the encrypted client identifiers and
-  // associated values, and the re-encrypted and shuffled server identifiers.
+  // associated values (sorted by ciphertext to hide input row order), and the
+  // re-encrypted and sorted server identifiers.
   //
   // If the ServerMessage is ServerRoundTwo, nothing will be sent on
   // the message sink, and the client will internally store the intersection sum
@@ -59,9 +60,10 @@ class PrivateIntersectionSumProtocolClientImpl : public ProtocolClient {
   // accessors, or by calling PrintOutput.
   //
   // Fails with InvalidArgument if the message is not a
-  // PrivateIntersectionSumServerMessage of the expected round, or if the
-  // message is otherwise not as expected. Forwards all other failures
-  // encountered.
+  // PrivateIntersectionSumServerMessage of the expected round, if the message
+  // is otherwise not as expected, if the numbers of client elements and values
+  // differ, or if the client elements contain duplicates. Forwards all other
+  // failures encountered.
   Status Handle(const ServerMessage& server_message,
                 MessageSink<ClientMessage>* client_message_sink) override;
 

@@ -45,15 +45,24 @@ PrivateIntersectionSumProtocolServerImpl::EncryptSet() {
   }
   ec_cipher_ = std::move(ec_cipher.value());
 
-  PrivateIntersectionSumServerMessage::ServerRoundOne result;
+  std::vector<std::string> encrypted_elements;
+  encrypted_elements.reserve(inputs_.size());
   for (const std::string& input : inputs_) {
-    EncryptedElement* encrypted =
-        result.mutable_encrypted_set()->add_elements();
     StatusOr<std::string> encrypted_element = ec_cipher_->Encrypt(input);
     if (!encrypted_element.ok()) {
       return encrypted_element.status();
     }
-    *encrypted->mutable_element() = encrypted_element.value();
+    encrypted_elements.push_back(std::move(encrypted_element.value()));
+  }
+  std::sort(encrypted_elements.begin(), encrypted_elements.end());
+  encrypted_elements.erase(
+      std::unique(encrypted_elements.begin(), encrypted_elements.end()),
+      encrypted_elements.end());
+
+  PrivateIntersectionSumServerMessage::ServerRoundOne result;
+  for (std::string& encrypted_element : encrypted_elements) {
+    result.mutable_encrypted_set()->add_elements()->set_element(
+        std::move(encrypted_element));
   }
 
   return result;
@@ -68,6 +77,11 @@ PrivateIntersectionSumProtocolServerImpl::ComputeIntersection(
   }
   PrivateIntersectionSumServerMessage::ServerRoundTwo result;
   BigNum N = ctx_->CreateBigNum(client_message.public_key());
+  if (N <= ctx_->One() || !N.IsBitSet(0)) {
+    return InvalidArgumentError(
+        "PrivateIntersectionSumProtocolServerImpl: Invalid Paillier public key "
+        "modulus; must be an odd integer > 1.");
+  }
   PublicPaillier public_paillier(ctx_, N, 2);
 
   std::vector<EncryptedElement> server_set, client_set, intersection;

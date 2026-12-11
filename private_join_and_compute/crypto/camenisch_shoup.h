@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/crypto/fixed_base_exp.h"
@@ -161,7 +162,7 @@ class PublicCamenischShoup {
   // Encrypts a message as in Encrypt, and also returns the randomness used for
   // encryption.
   StatusOr<CamenischShoupCiphertextWithRand> EncryptAndGetRand(
-      const std::vector<BigNum>& ms);
+      absl::Span<const BigNum> ms);
 
   // Encrypts a message as (u = g^r mod n^(s+1), v = y^r * (1+n)^m mod n^(s+1)),
   // using the randomness supplied. If |ms| < |ys_|, the remaining messages are
@@ -189,16 +190,16 @@ class PublicCamenischShoup {
       const proto::CamenischShoupCiphertext& ciphertext_proto);
 
   // Getters
-  inline const BigNum& g() const { return g_; }                 // generator
-  inline const std::vector<BigNum>& ys() const { return ys_; }  // public keys
-  inline const BigNum& n() const { return n_; }
-  inline uint64_t s() const { return s_; }
-  inline uint64_t vector_encryption_length() const {
+  const BigNum& g() const { return g_; }                 // generator
+  const std::vector<BigNum>& ys() const { return ys_; }  // public keys
+  const BigNum& n() const { return n_; }
+  uint64_t s() const { return s_; }
+  uint64_t vector_encryption_length() const {
     return vector_encryption_length_;
   }
-  inline const BigNum& modulus() const { return modulus_; }  // = n^(s+1)
-  inline const BigNum& message_upper_bound() const { return n_to_s_; }
-  inline const BigNum& randomness_upper_bound() const { return n_; }
+  const BigNum& modulus() const { return modulus_; }  // = n^(s+1)
+  const BigNum& message_upper_bound() const { return n_to_s_; }
+  const BigNum& randomness_upper_bound() const { return n_; }
 
  private:
   Context* const ctx_;
@@ -270,7 +271,7 @@ class PrivateCamenischShoup {
   // Returns INVALID_ARGUMENT if some message or the randomness not >= 0, or if
   // |ms| > |ys_|.
   StatusOr<CamenischShoupCiphertext> EncryptWithRand(
-      const std::vector<BigNum>& ms, const BigNum& r);
+      absl::Span<const BigNum> ms, const BigNum& r);
 
   // Decrypts a given Camenisch-Shoup cipertext and returns the encrypted
   // message reduced mod n. Computes: ms such that (1+n)^ms[i] = (es[i] /
@@ -289,15 +290,13 @@ class PrivateCamenischShoup {
       const proto::CamenischShoupCiphertext& ciphertext_proto);
 
   // Getters
-  inline const BigNum& g() { return g_; }                 // generator
-  inline const std::vector<BigNum>& ys() { return ys_; }  // public keys
-  inline const std::vector<BigNum>& xs() { return xs_; }  // secret keys
-  inline const BigNum& n() { return n_; }
-  inline uint64_t s() { return s_; }
-  inline const BigNum& modulus() { return modulus_; }
-  inline uint64_t vector_encryption_length() {
-    return vector_encryption_length_;
-  }
+  const BigNum& g() { return g_; }                 // generator
+  const std::vector<BigNum>& ys() { return ys_; }  // public keys
+  const std::vector<BigNum>& xs() { return xs_; }  // secret keys
+  const BigNum& n() { return n_; }
+  uint64_t s() { return s_; }
+  const BigNum& modulus() { return modulus_; }
+  uint64_t vector_encryption_length() { return vector_encryption_length_; }
 
  private:
   Context* const ctx_;

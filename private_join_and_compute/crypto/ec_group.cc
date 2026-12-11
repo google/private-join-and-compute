@@ -152,6 +152,26 @@ absl::StatusOr<ECGroup> ECGroup::Create(int curve_id, Context* context) {
                  std::move(p_minus_one_over_two));
 }
 
+absl::StatusOr<ECGroup> ECGroup::Clone(Context* context) const {
+  auto new_ec_group_ptr = EC_GROUP_dup(group_.get());
+  if (new_ec_group_ptr == nullptr) {
+    return absl::InternalError(absl::StrCat(
+        "ECGroup::Clone - Could not duplicate group. ", OpenSSLErrorString()));
+  }
+  ECGroup::ECGroupPtr new_group(new_ec_group_ptr);
+  CurveParams new_curve_params = {
+      .p = context->CreateBigNum(curve_params_.p.ToBytes()),
+      .a = context->CreateBigNum(curve_params_.a.ToBytes()),
+      .b = context->CreateBigNum(curve_params_.b.ToBytes())};
+  BigNum new_order = context->CreateBigNum(order_.ToBytes());
+  BigNum new_cofactor = context->CreateBigNum(cofactor_.ToBytes());
+  BigNum new_p_minus_one_over_two =
+      context->CreateBigNum(p_minus_one_over_two_.ToBytes());
+  return ECGroup(context, std::move(new_group), std::move(new_order),
+                 std::move(new_cofactor), std::move(new_curve_params),
+                 std::move(new_p_minus_one_over_two));
+}
+
 BigNum ECGroup::GeneratePrivateKey() const {
   return context_->GenerateRandBetween(context_->One(), order_);
 }

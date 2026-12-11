@@ -87,6 +87,7 @@
 #include <memory>
 #include <vector>
 
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/crypto/proto/pedersen.pb.h"
@@ -175,7 +176,9 @@ class PedersenOverZn {
   // be reset to gs.size(). It will result in (2^k)*(gs.size()/k) amount of
   // precomputation, which speeds up commitment by a factor of k.
   //
-  // Returns INTERNAL if any of the precomputation operations fail.
+  // Returns INVALID_ARGUMENT unless n > 1 and each of gs and h is in (0, n) and
+  // relatively prime to n. Returns INTERNAL if any of the precomputation
+  // operations fail.
   static StatusOr<std::unique_ptr<PedersenOverZn>> Create(
       Context* ctx, std::vector<BigNum> gs, const BigNum& h, const BigNum& n,
       size_t num_simultaneous_exponentiations =
@@ -195,9 +198,9 @@ class PedersenOverZn {
   virtual ~PedersenOverZn();
 
   // Getters
-  inline const std::vector<BigNum>& gs() { return gs_; }
-  inline const BigNum& h() { return h_; }
-  inline const BigNum& n() { return n_; }
+  const std::vector<BigNum>& gs() { return gs_; }
+  const BigNum& h() { return h_; }
+  const BigNum& n() { return n_; }
 
   // Creates a commitment to a vector of messages m, returning the commitment
   // and the corresponding opening. If fewer than gs.size() messages are
@@ -326,12 +329,12 @@ class PedersenOverZn {
 
   // Helper method that generates the Fiat-Shamir random oracle challenge
   // for the proof that the Pedersen parameters were generated correctly, for
-  // the case of a potentially unsafe modulus.
+  // the case of a potentially unsafe modulus. Returns INVALID_ARGUMENT if any
+  // of the dummy_gs is null.
   // Exposed for testing only.
-  static std::vector<uint8_t> GetGenProofChallenge(
+  static StatusOr<std::vector<uint8_t>> GetGenProofChallenge(
       Context* ctx, const BigNum& g, const BigNum& h, const BigNum& n,
-      const std::vector<std::unique_ptr<BigNum>>& dummy_gs,
-      int num_repetitions);
+      absl::Span<const std::unique_ptr<BigNum>> dummy_gs, int num_repetitions);
 
   // Helper method that generates the Fiat-Shamir random oracle challenge for
   // the proof that the Pedersen parameters were generated correctly for the

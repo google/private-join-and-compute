@@ -14,7 +14,6 @@
 
 """Module for elliptic curve related classes."""
 
-import ctypes
 from typing import Optional, Union
 
 from private_join_and_compute.py.crypto_util import converters
@@ -24,7 +23,8 @@ from private_join_and_compute.py.crypto_util.ssl_util import OpenSSLHelper
 from private_join_and_compute.py.crypto_util.ssl_util import TempBNs
 from private_join_and_compute.py.crypto_util.supported_curves import SupportedCurve
 from private_join_and_compute.py.crypto_util.supported_hashes import HashType
-import six
+
+ffi = ssl_util.ffi
 
 POINT_CONVERSION_COMPRESSED = 2
 
@@ -86,7 +86,7 @@ class ECPoint(object):
     ssl_util.ssl.EC_POINT_oct2point(
         group,
         ec_point._point,
-        point_long_or_bytes,
+        ffi.from_buffer(point_long_or_bytes),
         len(point_long_or_bytes),
         None,
     )
@@ -184,10 +184,11 @@ class ECPoint(object):
     return converters.BytesToLong(self.GetAsBytes())
 
   def GetAsBytes(self) -> bytes:
+    """Returns the serialized bytes representation of the point."""
     buf_len = ssl_util.ssl.EC_POINT_point2oct(
         self._group, self._point, POINT_CONVERSION_COMPRESSED, None, 0, None
     )
-    buf = ctypes.create_string_buffer(buf_len)
+    buf = ffi.new('unsigned char[]', buf_len)
     ssl_util.ssl.EC_POINT_point2oct(
         self._group,
         self._point,
@@ -196,9 +197,9 @@ class ECPoint(object):
         buf_len,
         None,
     )
-    return six.ensure_binary(buf.raw)
+    return ffi.buffer(buf)[:]
 
-  def __eq__(self, other: 'ECPoint'):
+  def __eq__(self, other: 'ECPoint'):  # pyrefly: ignore[bad-override]
     # pylint: disable=protected-access
     if isinstance(other, self.__class__):
       return 0 == ssl_util.ssl.EC_POINT_cmp(
@@ -207,7 +208,7 @@ class ECPoint(object):
     raise ValueError('Cannot compare ECPoint with type {}'.format(type(other)))
     # pylint: enable=protected-access
 
-  def __ne__(self, other: 'ECPoint'):
+  def __ne__(self, other: 'ECPoint'):  # pyrefly: ignore[bad-override]
     return not self.__eq__(other)
 
   def __str__(self):
@@ -225,7 +226,7 @@ class EllipticCurve(object):
     if isinstance(curve_id, SupportedCurve):
       curve_id = curve_id.id
     if hash_type is None:
-      hash_type = HashType.SHA512
+      hash_type = HashType.SHA512  # pyrefly: ignore[missing-attribute]
     self._hash_type = hash_type
     self._group = ssl_util.ssl.EC_GROUP_new_by_curve_name(curve_id)
     with TempBNs(p=None, a=None, b=None, order=None) as bn:

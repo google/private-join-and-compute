@@ -34,7 +34,7 @@ namespace private_join_and_compute {
 // Makes use of a BN_CTX structure that holds temporary BIGNUMs needed for
 // arithmetic operations as dynamic memory allocation to create BIGNUMs is
 // expensive.
-class ABSL_MUST_USE_RESULT BigNum {
+class [[nodiscard]] BigNum {
  public:
   // Deletes a BIGNUM.
   class BnDeleter {
@@ -59,8 +59,12 @@ class ABSL_MUST_USE_RESULT BigNum {
 
   typedef std::unique_ptr<BIGNUM, BnDeleter> BignumPtr;
 
-  // Returns the absolute value of this in big-endian form.
+  // Returns the value of this in big-endian form.
   std::string ToBytes() const;
+
+  // Returns the value of this in big-endian form, padded with leading zeros to
+  // the specified length.
+  std::string ToBytesPadded(int length) const;
 
   // Converts this BigNum to a uint64_t value. Returns an INVALID_ARGUMENT
   // error code if the value of *this is larger than 64 bits.

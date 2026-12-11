@@ -15,330 +15,17 @@
 
 """Make available access to openssl library and bn functions."""
 
-import ctypes.util
 from functools import total_ordering
 import hashlib
 import math
 from typing import Union
 
-from absl import logging
 from private_join_and_compute.py.crypto_util import converters
 from private_join_and_compute.py.crypto_util.supported_hashes import HashType
 import six
 
-ssl = None
-
-try:
-  ssl_libpath = ctypes.util.find_library('crypto')
-  ssl = ctypes.cdll.LoadLibrary(ssl_libpath)
-except (OSError, IOError) as e:
-  logging.fatal('Could not load the ssl library.\n%s', e)
-
-ssl.ERR_error_string_n.restype = ctypes.c_void_p
-ssl.ERR_error_string_n.argtypes = [
-    ctypes.c_long,
-    ctypes.c_char_p,
-    ctypes.c_size_t,
-]
-ssl.ERR_get_error.restype = ctypes.c_long
-ssl.ERR_get_error.argtypes = []
-
-ssl.BN_new.restype = ctypes.c_void_p
-ssl.BN_new.argtypes = []
-ssl.BN_free.argtypes = [ctypes.c_void_p]
-ssl.BN_num_bits.restype = ctypes.c_int
-ssl.BN_num_bits.argtypes = [ctypes.c_void_p]
-ssl.BN_bin2bn.restype = ctypes.c_void_p
-ssl.BN_bin2bn.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
-ssl.BN_bn2bin.restype = ctypes.c_int
-ssl.BN_bn2bin.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-ssl.BN_CTX_new.restype = ctypes.c_void_p
-ssl.BN_CTX_new.argtypes = []
-ssl.BN_CTX_free.restype = ctypes.c_int
-ssl.BN_CTX_free.argtypes = [ctypes.c_void_p]
-ssl.BN_mod_exp.restype = ctypes.c_int
-ssl.BN_mod_exp.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_mod_mul.restype = ctypes.c_int
-ssl.BN_mod_mul.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_CTX_new.argtypes = []
-ssl.BN_CTX_free.argtypes = [ctypes.c_void_p]
-ssl.BN_generate_prime_ex.restype = ctypes.c_int
-ssl.BN_generate_prime_ex.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_int,
-    ctypes.c_int,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_is_prime_ex.restype = ctypes.c_int
-ssl.BN_is_prime_ex.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_int,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_mul.restype = ctypes.c_int
-ssl.BN_mul.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_div.restype = ctypes.c_int
-ssl.BN_div.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_exp.restype = ctypes.c_int
-ssl.BN_exp.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.RAND_seed.restype = ctypes.c_int
-ssl.RAND_seed.argtypes = [ctypes.c_void_p, ctypes.c_int]
-ssl.BN_gcd.restype = ctypes.c_int
-ssl.BN_gcd.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_mod_inverse.restype = ctypes.c_void_p
-ssl.BN_mod_inverse.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_mod_sqrt.restype = ctypes.c_void_p
-ssl.BN_mod_sqrt.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_add.restype = ctypes.c_int
-ssl.BN_add.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-ssl.BN_sub.restype = ctypes.c_int
-ssl.BN_sub.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-ssl.BN_nnmod.restype = ctypes.c_int
-ssl.BN_nnmod.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_rand_range.restype = ctypes.c_int
-ssl.BN_rand_range.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-ssl.BN_lshift.restype = ctypes.c_int
-ssl.BN_lshift.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
-ssl.BN_rshift.restype = ctypes.c_int
-ssl.BN_rshift.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
-ssl.BN_cmp.restype = ctypes.c_int
-ssl.BN_cmp.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-ssl.BN_is_bit_set.restype = ctypes.c_int
-ssl.BN_is_bit_set.argtypes = [ctypes.c_void_p, ctypes.c_int]
-
-ssl.EVP_PKEY_new.argtypes = []
-ssl.EVP_PKEY_new.restype = ctypes.c_void_p
-
-ssl.EC_KEY_new.restype = ctypes.c_void_p
-ssl.EC_KEY_new.argtypes = []
-ssl.EC_KEY_free.argtypes = [ctypes.c_void_p]
-ssl.EC_KEY_new_by_curve_name.restype = ctypes.c_void_p
-ssl.EC_KEY_new_by_curve_name.argtypes = [ctypes.c_int]
-ssl.EC_KEY_generate_key.restype = ctypes.c_int
-ssl.EC_KEY_generate_key.argtypes = [ctypes.c_void_p]
-ssl.EC_KEY_set_asn1_flag.restype = None
-ssl.EC_KEY_set_asn1_flag.argtypes = [ctypes.c_void_p, ctypes.c_int]
-
-ssl.EC_KEY_get0_public_key.restype = ctypes.c_void_p
-ssl.EC_KEY_get0_public_key.argtypes = [ctypes.c_void_p]
-
-ssl.EC_KEY_set_public_key.restype = ctypes.c_int
-ssl.EC_KEY_set_public_key.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-
-ssl.EC_KEY_get0_private_key.restype = ctypes.c_void_p
-ssl.EC_KEY_get0_private_key.argtypes = [ctypes.c_void_p]
-
-ssl.EC_KEY_set_private_key.restype = ctypes.c_int
-ssl.EC_KEY_set_private_key.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-
-ssl.EC_KEY_check_key.restype = ctypes.c_int
-ssl.EC_KEY_check_key.argtypes = [ctypes.c_void_p]
-
-ssl.EVP_PKEY_free.argtypes = [ctypes.c_void_p]
-ssl.EVP_PKEY_free.restype = None
-
-ssl.EVP_PKEY_get1_EC_KEY.restype = ctypes.c_void_p
-ssl.EVP_PKEY_get1_EC_KEY.argtypes = [ctypes.c_void_p]
-
-ssl.EC_GROUP_free.argtypes = [ctypes.c_void_p]
-ssl.EC_GROUP_get_order.restype = ctypes.c_int
-ssl.EC_GROUP_get_order.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.EC_GROUP_new_by_curve_name.restype = ctypes.c_void_p
-ssl.EC_GROUP_new_by_curve_name.argtypes = [ctypes.c_int]
-ssl.EC_GROUP_get0_generator.restype = ctypes.c_void_p
-ssl.EC_GROUP_get0_generator.argtypes = [ctypes.c_void_p]
-
-ssl.EC_POINT_new.argtypes = [ctypes.c_void_p]
-ssl.EC_POINT_new.restype = ctypes.c_void_p
-ssl.EC_POINT_dup.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-ssl.EC_POINT_dup.restype = ctypes.c_void_p
-
-ssl.EC_POINT_free.argtypes = [ctypes.c_void_p]
-
-ssl.EC_POINT_mul.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.EC_POINT_mul.restype = ctypes.c_int
-
-ssl.EC_POINT_add.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.EC_POINT_add.restype = ctypes.c_int
-
-ssl.EC_POINT_point2oct.restype = ctypes.c_int
-ssl.EC_POINT_point2oct.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_int,
-    ctypes.c_void_p,
-    ctypes.c_int,
-    ctypes.c_void_p,
-]
-ssl.EC_POINT_oct2point.restype = ctypes.c_int
-ssl.EC_POINT_oct2point.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_int,
-    ctypes.c_void_p,
-]
-
-ssl.EC_POINT_is_on_curve.restype = ctypes.c_int
-ssl.EC_POINT_is_on_curve.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.EC_POINT_is_at_infinity.restype = ctypes.c_int
-ssl.EC_POINT_is_at_infinity.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-ssl.EC_POINT_set_to_infinity.restype = ctypes.c_int
-ssl.EC_POINT_set_to_infinity.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-
-ssl.EC_POINT_cmp.restype = ctypes.c_int
-ssl.EC_POINT_cmp.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-
-ssl.PEM_write_PUBKEY.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-ssl.PEM_write_PUBKEY.restypes = ctypes.c_int
-
-ssl.PEM_write_PrivateKey.restype = ctypes.c_int
-ssl.PEM_write_PrivateKey.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-
-ssl.PEM_read_PrivateKey.restype = ctypes.c_void_p
-ssl.PEM_read_PrivateKey.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-
-ssl.EVP_PKEY_set1_EC_KEY.restype = ctypes.c_int
-ssl.EVP_PKEY_set1_EC_KEY.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-
-ssl.EC_GROUP_get_curve_GFp.restype = ctypes.c_int
-ssl.EC_GROUP_get_curve_GFp.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-
-ssl.EC_POINT_set_affine_coordinates_GFp.restype = ctypes.c_int
-ssl.EC_POINT_set_affine_coordinates_GFp.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-
-ssl.BN_MONT_CTX_new.restype = ctypes.c_void_p
-ssl.BN_MONT_CTX_new.argtypes = []
-ssl.BN_MONT_CTX_set.restype = ctypes.c_int
-ssl.BN_MONT_CTX_set.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_MONT_CTX_free.argtypes = [ctypes.c_void_p]
-ssl.BN_mod_mul_montgomery.restype = ctypes.c_int
-ssl.BN_mod_mul_montgomery.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_to_montgomery.restype = ctypes.c_int
-ssl.BN_to_montgomery.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_from_montgomery.restype = ctypes.c_int
-ssl.BN_from_montgomery.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-]
-ssl.BN_copy.restype = ctypes.c_void_p
-ssl.BN_copy.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-ssl.BN_dup.restype = ctypes.c_void_p
-ssl.BN_dup.argtypes = [ctypes.c_void_p]
-
-pointer = ctypes.pointer
-cast = ctypes.cast
+from ._ssl_util_cffi import ffi
+from ._ssl_util_cffi import lib
 
 
 class SSLProxy(object):
@@ -373,23 +60,31 @@ class SSLProxy(object):
 
   def _DebugInfo(self):
     """Returns the last error message from the OpenSSL library."""
-    err = ctypes.create_string_buffer(256)
+    err = ffi.new('char[256]')
     self._ssl.ERR_error_string_n(self._ssl.ERR_get_error(), err, 256)
-    return '\nOpenSSL Error: {}'.format(err.value)
+    return f"\nOpenSSL Error: {ffi.string(err).decode('utf-8', 'replace')}"
 
   def __getattr__(self, name):
-    if name in self._funcs_to_skip:
-      return getattr(self._ssl, name)
     if name not in self._cache:
 
       def WrapperFunc(*args):
+        args = [ffi.NULL if x is None else x for x in args]
         func = getattr(self._ssl, name)
         ret = func(*args)
-        if func.restype is ctypes.c_void_p:
-          assert ret is not None, 'ret is None{}'.format(self._DebugInfo())
-        elif func.restype is ctypes.c_int:
-          assert 1 == ret, 'ret is not 1, ret: {}{}'.format(
-              ret, self._DebugInfo()
+        # Check for BIGNUM*, BN_CTX*, etc.
+        if isinstance(ret, ffi.CData):
+          ret_type = ffi.typeof(ret)
+          if ret_type.kind == 'pointer':
+            assert (
+                ret != ffi.NULL
+            ), f'Call to {name}{args} returned NULL{self._DebugInfo()}'
+        elif isinstance(ret, int) and name not in self._funcs_to_skip:
+          # If it's a naked int, it's likely a return code or a small value.
+          # Some functions like BN_num_bits return int and are in
+          # _funcs_to_skip, but others might not be.
+          assert 1 == ret, (
+              f'Call to {name}{args} returned {ret}, expected 1'
+              f'{self._DebugInfo()}'
           )
         return ret
 
@@ -397,37 +92,37 @@ class SSLProxy(object):
     return self._cache[name]
 
 
-ssl = SSLProxy(ssl)
+ssl = SSLProxy(lib)
 
 
-def LongtoBn(bn_r: int, a: int) -> int:
+def LongtoBn(bn_r: ffi.CData, a: int) -> ffi.CData:
   """Converts a to BigNum and stores in preallocated bn_r."""
   bytes_a = converters.LongToBytes(a)
-  return ssl.BN_bin2bn(bytes_a, len(bytes_a), bn_r)
+  return ssl.BN_bin2bn(ffi.from_buffer(bytes_a), len(bytes_a), bn_r)
 
 
 def BnToLong(bn_a: int) -> int:
   """Converts BigNum to long."""
   num_bits_in_a = ssl.BN_num_bits(bn_a)
   num_bytes_in_a = int(math.ceil(num_bits_in_a / 8.0))
-  bytes_a = ctypes.create_string_buffer(num_bytes_in_a)
+  bytes_a = ffi.new('unsigned char[]', num_bytes_in_a)
   ssl.BN_bn2bin(bn_a, bytes_a)
-  return converters.BytesToLong(bytes_a.raw)
+  return converters.BytesToLong(ffi.buffer(bytes_a)[:])
 
 
 def BnToBytes(bn_a: int) -> bytes:
   """Converts BigNum to long."""
   num_bits_in_a = ssl.BN_num_bits(bn_a)
   num_bytes_in_a = int(math.ceil(num_bits_in_a / 8.0))
-  bytes_a = ctypes.create_string_buffer(num_bytes_in_a)
+  bytes_a = ffi.new('unsigned char[]', num_bytes_in_a)
   ssl.BN_bn2bin(bn_a, bytes_a)
-  return bytes_a.raw
+  return ffi.buffer(bytes_a)[:]
 
 
-def BytesToBn(bytes_a: bytes) -> int:
+def BytesToBn(bytes_a: bytes) -> ffi.CData:
   """Converts BigNum to long."""
   bn_r = ssl.BN_new()
-  ssl.BN_bin2bn(bytes_a, len(bytes_a), bn_r)
+  ssl.BN_bin2bn(ffi.from_buffer(bytes_a), len(bytes_a), bn_r)
   return bn_r
 
 
@@ -450,6 +145,15 @@ def ModInverse(x: int, n: int) -> int:
   with TempBNs(r=None, x=x, n=n) as bn:
     ssl.BN_mod_inverse(bn.r, bn.x, bn.n, OpenSSLHelper().ctx)
     return BnToLong(bn.r)
+
+
+def _BytesOrLongToBn(bn: ffi.CData, val: Union[int, str, bytes]) -> None:
+  """Converts a value (int, str, or bytes) to a BigNum and stores it in bn."""
+  if isinstance(val, int):
+    LongtoBn(bn, val)
+  if isinstance(val, (str, bytes)):
+    val_bytes = six.ensure_binary(val)
+    ssl.BN_bin2bn(ffi.from_buffer(val_bytes), len(val_bytes), bn)
 
 
 class TempBNs(object):
@@ -488,20 +192,13 @@ class TempBNs(object):
         assert value, 'Cannot declare empty list in TempBNs.'
         for v in value:
           self._args.append(ssl.BN_new())
-          self._BytesOrLongToBn(self._args[-1], v)
+          _BytesOrLongToBn(self._args[-1], v)
         setattr(self, key, self._args[-len(value) :])
       else:
         self._args.append(ssl.BN_new())
         setattr(self, key, self._args[-1])
         if value:
-          self._BytesOrLongToBn(self._args[-1], value)
-
-  @classmethod
-  def _BytesOrLongToBn(cls, bn, val) -> int:
-    if isinstance(val, int):
-      LongtoBn(bn, val)
-    if isinstance(val, str):
-      ssl.BN_bin2bn(val, len(val), bn)
+          _BytesOrLongToBn(self._args[-1], value)
 
   def __enter__(self, *args):
     return self
@@ -945,11 +642,10 @@ class BigNum(object):
       return self._ComputeResult(ssl.BN_mod_inverse, self._helper.ctx, modulus)
     except AssertionError as a:
       raise ValueError(
-          'This big num {} and modulus {} are not relatively '
-          'primes.\nThe Assertion Error: {}'.format(
-              self.GetAsLong(), modulus.GetAsLong(), a
-          )
-      )
+          f'This big num {self.GetAsLong()} and modulus '
+          f'{modulus.GetAsLong()} are not relatively '
+          f'primes.\nThe Assertion Error: {a}'
+      ) from a
 
   def ModSqrt(self, modulus):
     """Gets the sqrt of this BigNum in mod modulus.
@@ -1061,9 +757,9 @@ class BigNum(object):
     """Gets the long number as bytes in this BigNum."""
     num_bits = ssl.BN_num_bits(self._bn_num)
     num_bytes = int(math.ceil(num_bits / 8.0))
-    bytes_num = ctypes.create_string_buffer(num_bytes)
+    bytes_num = ffi.new('unsigned char[]', num_bytes)
     ssl.BN_bn2bin(self._bn_num, bytes_num)
-    return bytes_num.raw
+    return ffi.buffer(bytes_num)[:]
 
 
 class BigNumCache(object):

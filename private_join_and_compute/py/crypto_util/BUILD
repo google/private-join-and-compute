@@ -16,7 +16,8 @@
 #   Contains libraries for openssl big num operations.
 
 load("@pjc_pip_deps//:requirements.bzl", "requirement")
-load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -39,16 +40,58 @@ py_test(
     ],
 )
 
+py_binary(
+    name = "gen_cffi_c_code",
+    srcs = ["gen_cffi_c_code.py"],
+    deps = [
+        requirement("absl-py"),
+        requirement("cffi"),
+    ],
+)
+
+genrule(
+    name = "ssl_util_cffi_c_code",
+    srcs = [
+        "ssl_util_cffi.c",
+        "ssl_util_cffi_cdef.h",
+    ],
+    outs = ["_ssl_util_cffi.c"],
+    cmd = "$(location :gen_cffi_c_code) " +
+          "--cdef_file=$(location ssl_util_cffi_cdef.h) " +
+          "--source_file=$(location ssl_util_cffi.c) " +
+          "--module_name=_ssl_util_cffi " +
+          "--output=$@",
+    tools = [":gen_cffi_c_code"],
+)
+
+cc_binary(
+    name = "_ssl_util_cffi.so",
+    srcs = [":ssl_util_cffi_c_code"],
+    linkopts = select({
+        "@platforms//os:macos": ["-Wl,-undefined,dynamic_lookup"],
+        "//conditions:default": [],
+    }),
+    linkshared = True,
+    deps = [
+        "@boringssl//:crypto",
+        "@rules_python//python/cc:current_py_cc_headers",
+    ],
+)
+
 py_library(
     name = "ssl_util",
     srcs = [
         "ssl_util.py",
     ],
+    data = [
+        ":_ssl_util_cffi.so",
+    ],
     deps = [
         ":converters",
         ":supported_hashes",
-        requirement("six"),
         requirement("absl-py"),
+        requirement("cffi"),
+        requirement("six"),
     ],
 )
 

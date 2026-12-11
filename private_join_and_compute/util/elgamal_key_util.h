@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/elgamal.pb.h"
 #include "private_join_and_compute/util/status.inc"
 
@@ -35,7 +36,7 @@ Status GenerateElGamalKeyPair(int curve_id, absl::string_view pub_key_filename,
 // The shares and joint keys are encoded as
 // ::private_join_and_compute::ElGamalPublicKey proto messages.
 Status ComputeJointElGamalPublicKey(
-    int curve_id, const std::vector<std::string>& shares_filenames,
+    int curve_id, absl::Span<const std::string> shares_filenames,
     absl::string_view join_pub_key_key_filename);
 
 }  // namespace private_join_and_compute::elgamal_key_util

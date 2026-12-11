@@ -71,6 +71,7 @@ cc_library(
         "//private_join_and_compute/crypto:ec_commutative_cipher",
         "//private_join_and_compute/crypto:paillier",
         "//private_join_and_compute/util:status_includes",
+        "@abseil-cpp//absl/memory",
     ],
 )
 
@@ -98,6 +99,7 @@ cc_library(
         "//private_join_and_compute/crypto:ec_commutative_cipher",
         "//private_join_and_compute/crypto:paillier",
         "//private_join_and_compute/util:status_includes",
+        "@abseil-cpp//absl/memory",
     ],
 )
 
@@ -111,6 +113,7 @@ cc_library(
         "//private_join_and_compute/util:status_includes",
         "@abseil-cpp//absl/container:btree",
         "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 

@@ -250,14 +250,22 @@ class PrivatePaillier {
   // This method also benefits from computing the decryption for each safe prime
   // part separately and then combining them together with the Chinese Remainder
   // Theorem.
-  // Returns INVALID_ARGUMENT status when the ciphertext is < 0 or >= n^(s+1).
+  // Returns INVALID_ARGUMENT status when the ciphertext is < 0, >= n^(s+1),
+  // or not relatively prime to n.
   StatusOr<BigNum> Decrypt(const BigNum& ciphertext) const;
+
+  const BigNum& n() const { return n_; }
+  int s() const { return s_; }
+  const BigNum& n_to_s() const { return n_to_s_; }
 
  private:
   friend class PrivatePaillierWithRand;
   // Factory class for creating BigNums and holding the temporary values for
   // the BigNum arithmetic operations. Ownership is not taken.
   Context* const ctx_;
+  // p * q
+  const BigNum n_;
+  const int s_;
   // (p*q)^s
   const BigNum n_to_s_;
   // (p*q)^(s+1)

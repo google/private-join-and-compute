@@ -45,7 +45,6 @@ import java.security.spec.InvalidKeySpecException;
  */
 @Immutable
 public abstract class EcCommutativeCipherBase {
-  // LINT.IfChange(hash_types) // copybara:strip(Internal IFTTT)
   /** List of supported underlying hash types for the commutative cipher. */
   public enum HashType {
     /* Secure Hash Algorithm 256 */
@@ -70,13 +69,6 @@ public abstract class EcCommutativeCipherBase {
       return hashBitLength;
     }
   }
-
-  // copybara:strip_begin(Internal IFTTT)
-  // LINT.ThenChange(
-  //   //depot/google3/privacy/blinders/cpp/public/ec_commutative_cipher.h:hash_types,
-  //   //depot/google3/privacy/blinders/cpp/public/emscripten/ec_commutative_cipher.ts:hash_types,
-  // )
-  // copybara:strip_end
 
   /* EC classes are conceptually immutable even though the class is not annotated accordingly. */
   @SuppressWarnings("Immutable")
@@ -163,21 +155,13 @@ public abstract class EcCommutativeCipherBase {
    */
   public abstract byte[] decrypt(byte[] ciphertext);
 
-  /**
-   * Hashes bytes to a point on the elliptic curve y^2 = x^3 + ax + b over a prime field.
-   *
-   * <p>// copybara:strip_begin(Remove sensitive comment) All implementations must match the C++
-   * version: privacy/blinders/cpp/public/ec_commutative_cipher.h. // copybara:strip_end
-   */
+  /** Hashes bytes to a point on the elliptic curve y^2 = x^3 + ax + b over a prime field. */
   @VisibleForTesting
   abstract ECPoint hashIntoTheCurveInternal(byte[] byteId);
 
   /**
    * Hashes bytes to a point on the elliptic curve y^2 = x^3 + ax + b over a prime field. All
    * implementations must match the C++ version:
-   *
-   * <p>// copybara:strip_begin(Remove sensitive comment) All implementations must match the C++
-   * version: privacy/blinders/cpp/public/ec_commutative_cipher.h. // copybara:strip_end
    *
    * <p>The resulting point is returned encoded in compressed form as defined in ANSI X9.62 ECDSA.
    *
@@ -188,10 +172,6 @@ public abstract class EcCommutativeCipherBase {
 
   /**
    * A random oracle function mapping x deterministically into a large domain.
-   *
-   * <p>// copybara:strip_begin(Remove internal comment) This function must be compatible with the
-   * C++ version found in privacy/blinders/cpp/crypto/context.h. Therefore, this function uses the
-   * C++ compatible variants of converting bytes to/from BigInteger. // copybara:strip_end
    *
    * <p>The random oracle is similar to the example given in the last paragraph of Chapter 6 of [1]
    * where the output is expanded by successively hashing the concatenation of the input with a

@@ -461,9 +461,10 @@ TEST_F(PedersenOverZnGenProofTest, TestHonestProofVerifies) {
 }
 
 TEST_F(PedersenOverZnGenProofTest, TestChallengesAreBinaryAndDifferent) {
-  std::vector<uint8_t> challenges = PedersenOverZn::GetGenProofChallenge(
-      &ctx_, g_ + ctx_.One(), h_, n_, proof_->dummy_gs,
-      proof_->num_repetitions);
+  ASSERT_OK_AND_ASSIGN(std::vector<uint8_t> challenges,
+                       PedersenOverZn::GetGenProofChallenge(
+                           &ctx_, g_ + ctx_.One(), h_, n_, proof_->dummy_gs,
+                           proof_->num_repetitions));
   int sum_of_challenges = 0;
   for (auto& challenge : challenges) {
     EXPECT_TRUE(challenge == 0 || challenge == 1);
@@ -539,7 +540,7 @@ TEST_F(PedersenOverZnGenProofTest, TestProofVerificationFailsOnInvalidInputs) {
                                              n_, *proof_);
   EXPECT_TRUE(IsInvalidArgument(status));
   EXPECT_THAT(status.message(),
-              ::testing::HasSubstr("h is not relatively prime to n."));
+              ::testing::HasSubstr("h must be in (0, n) and relatively prime"));
 }
 
 TEST_F(PedersenOverZnGenProofTest, TestProofVerificationFailsOnIncorrectProof) {
@@ -562,14 +563,12 @@ TEST_F(PedersenOverZnGenProofTest, TestProofVerificationFailsOnIncorrectProof) {
               ::testing::HasSubstr("the proof verification formula fails at "));
 
   // Change a dummy_g
-  // Note here that changing "dummy_gs" potentially changes the challenge in
-  // every repetition, so we cannot guarantee which repetition is the first to
-  // fail.
+  // Note here that changing "dummy_gs" either moves it out of Z*n or
+  // potentially changes the challenge in every repetition, so we cannot
+  // guarantee which check is the first to fail.
   *(proof_->dummy_gs[3]) = (*proof_->dummy_gs[3]) + ctx_.One();
   status = PedersenOverZn::VerifyParamsProof(&ctx_, g_, h_, n_, *proof_);
   EXPECT_TRUE(IsInvalidArgument(status));
-  EXPECT_THAT(status.message(),
-              ::testing::HasSubstr("the proof verification formula fails at "));
 }
 
 // A test fixture for proofs that PedersenOverZn parameters were correctly
@@ -668,7 +667,7 @@ TEST_F(PedersenOverZnGenProofForTrustedModulusTest,
       &ctx_, g_, ctx_.CreateBigNum(20), n_, *safe_modulus_proof_);
   EXPECT_TRUE(IsInvalidArgument(status));
   EXPECT_THAT(status.message(),
-              ::testing::HasSubstr("h is not relatively prime to n."));
+              ::testing::HasSubstr("h must be in (0, n) and relatively prime"));
 }
 
 TEST_F(PedersenOverZnGenProofForTrustedModulusTest,
@@ -681,13 +680,133 @@ TEST_F(PedersenOverZnGenProofForTrustedModulusTest,
   EXPECT_THAT(status.message(),
               ::testing::HasSubstr("the proof verification formula fails."));
 
-  // Change dummy_g
+  // Change dummy_g; this either moves it out of Z*n or breaks the formula.
   safe_modulus_proof_->dummy_g = safe_modulus_proof_->dummy_g + ctx_.One();
   status = PedersenOverZn::VerifyParamsProofForTrustedModulus(
       &ctx_, g_, h_, n_, *safe_modulus_proof_);
   EXPECT_TRUE(IsInvalidArgument(status));
-  EXPECT_THAT(status.message(),
-              ::testing::HasSubstr("the proof verification formula fails."));
+}
+
+TEST(PedersenOverZnValidationTest, CreateRejectsInvalidParameters) {
+  Context ctx;
+  const BigNum n = ctx.CreateBigNum(N);
+  const BigNum g = ctx.CreateBigNum(G);
+  const BigNum h = ctx.CreateBigNum(H);
+  // h_trap == 1 mod P and 0 mod Q, so h_trap^r == 1 mod P for every r and
+  // commitments reduced mod P reveal g^m.
+  const BigNum h_trap = ctx.CreateBigNum(21);
+
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::Create(&ctx, {g}, h, ctx.One()).status()));
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::Create(&ctx, {g}, h_trap, n).status()));
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::Create(&ctx, {g}, h + n, n).status()));
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::Create(&ctx, {ctx.Zero()}, h, n).status()));
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::Create(&ctx, {g + n}, h, n).status()));
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::Create(&ctx, {ctx.CreateBigNum(P)}, h, n).status()));
+  EXPECT_OK(PedersenOverZn::Create(&ctx, {g}, h, n).status());
+}
+
+TEST_F(PedersenOverZnTest, VerifyRejectsCommitmentOutsideZnStar) {
+  ASSERT_OK_AND_ASSIGN(auto commit_and_open, pedersen_->Commit({ctx_.Two()}));
+  const BigNum n = ctx_.CreateBigNum(N);
+
+  EXPECT_TRUE(
+      IsInvalidArgument(pedersen_
+                            ->Verify(commit_and_open.commitment + n,
+                                     {ctx_.Two()}, commit_and_open.opening)
+                            .status()));
+  EXPECT_TRUE(IsInvalidArgument(
+      pedersen_->Verify(ctx_.Zero(), {ctx_.Two()}, commit_and_open.opening)
+          .status()));
+  EXPECT_TRUE(IsInvalidArgument(
+      pedersen_
+          ->Verify(ctx_.CreateBigNum(P), {ctx_.Two()}, commit_and_open.opening)
+          .status()));
+}
+
+TEST(PedersenOverZnTranscriptTest, ChallengeEncodingIsUnambiguous) {
+  Context ctx;
+  const BigNum n = ctx.CreateBigNum(N_XL);
+  const BigNum dummy_g = ctx.CreateBigNum(2);
+  constexpr int kChallengeLength = 128;
+
+  // Shifting a byte across the g/h boundary must change the challenge.
+  EXPECT_NE(PedersenOverZn::GetTrustedGenProofChallenge(
+                &ctx, ctx.CreateBigNum(0x0102), ctx.CreateBigNum(0x03), n,
+                dummy_g, kChallengeLength),
+            PedersenOverZn::GetTrustedGenProofChallenge(
+                &ctx, ctx.CreateBigNum(0x01), ctx.CreateBigNum(0x0203), n,
+                dummy_g, kChallengeLength));
+
+  // -0x01 must not encode like +0x2d01 (0x2d is the ASCII '-' character).
+  const BigNum g = ctx.CreateBigNum(G);
+  const BigNum h = ctx.CreateBigNum(H);
+  EXPECT_NE(PedersenOverZn::GetTrustedGenProofChallenge(
+                &ctx, g, h, n, -ctx.One(), kChallengeLength),
+            PedersenOverZn::GetTrustedGenProofChallenge(
+                &ctx, g, h, n, ctx.CreateBigNum(0x2d01), kChallengeLength));
+}
+
+TEST_F(PedersenOverZnGenProofTest, ChallengeRejectsNullDummyG) {
+  proof_->dummy_gs[0] = nullptr;
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::GetGenProofChallenge(&ctx_, g_, h_, n_, proof_->dummy_gs,
+                                           proof_->num_repetitions)
+          .status()));
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::VerifyParamsProof(&ctx_, g_, h_, n_, *proof_)));
+}
+
+TEST_F(PedersenOverZnGenProofTest, VerifyRejectsOutOfDomainParameters) {
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::VerifyParamsProof(&ctx_, g_, h_, ctx_.One(), *proof_)));
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::VerifyParamsProof(&ctx_, g_ + n_, h_, n_, *proof_)));
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::VerifyParamsProof(&ctx_, g_, h_ + n_, n_, *proof_)));
+  EXPECT_TRUE(IsInvalidArgument(PedersenOverZn::VerifyParamsProof(
+      &ctx_, ctx_.CreateBigNum(P), h_, n_, *proof_)));
+
+  *proof_->dummy_gs[0] = *proof_->dummy_gs[0] + n_;
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::VerifyParamsProof(&ctx_, g_, h_, n_, *proof_)));
+  *proof_->dummy_gs[0] = *proof_->dummy_gs[0] - n_;
+
+  *proof_->responses[0] = -ctx_.One();
+  EXPECT_TRUE(IsInvalidArgument(
+      PedersenOverZn::VerifyParamsProof(&ctx_, g_, h_, n_, *proof_)));
+}
+
+TEST_F(PedersenOverZnGenProofForTrustedModulusTest,
+       VerifyRejectsOutOfDomainParameters) {
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::VerifyParamsProofForTrustedModulus(
+          &ctx_, g_, h_, ctx_.One(), *safe_modulus_proof_)));
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::VerifyParamsProofForTrustedModulus(
+          &ctx_, g_ + n_, h_, n_, *safe_modulus_proof_)));
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::VerifyParamsProofForTrustedModulus(
+          &ctx_, g_, h_ + n_, n_, *safe_modulus_proof_)));
+
+  PedersenOverZn::ProofOfGenForTrustedModulus shifted_dummy_g{
+      safe_modulus_proof_->challenge_length, safe_modulus_proof_->dummy_g + n_,
+      safe_modulus_proof_->response};
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::VerifyParamsProofForTrustedModulus(
+          &ctx_, g_, h_, n_, shifted_dummy_g)));
+
+  PedersenOverZn::ProofOfGenForTrustedModulus negative_response{
+      safe_modulus_proof_->challenge_length, safe_modulus_proof_->dummy_g,
+      -ctx_.One()};
+  EXPECT_TRUE(
+      IsInvalidArgument(PedersenOverZn::VerifyParamsProofForTrustedModulus(
+          &ctx_, g_, h_, n_, negative_response)));
 }
 
 }  // namespace

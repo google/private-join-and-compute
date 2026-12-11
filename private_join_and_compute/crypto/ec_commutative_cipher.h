@@ -124,6 +124,9 @@ class ECCommutativeCipher {
   // Returns INTERNAL status when crypto operations are not successful.
   static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>> CreateFromKey(
       int curve_id, absl::string_view key_bytes, HashType hash_type);
+  static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>> CreateFromKey(
+      int curve_id, absl::string_view key_bytes, HashType hash_type,
+      ECGroup group, std::unique_ptr<Context> context);
 
   // Creates an ECCommutativeCipher object with a new private key generated from
   // the given seed and index.  This will deterministically generate a key and
@@ -133,6 +136,12 @@ class ECCommutativeCipher {
   static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
   CreateWithKeyFromSeed(int curve_id, absl::string_view seed_bytes,
                         absl::string_view tag_bytes, HashType hash_type);
+
+  // Clones the ECCommutativeCipher object.
+  // Returns INTERNAL status when crypto operations are not successful.
+  //
+  // This method is thread-safe.
+  absl::StatusOr<std::unique_ptr<ECCommutativeCipher>> Clone() const;
 
   // Encrypts a string with the private key to a point on the elliptic curve.
   //
@@ -147,6 +156,21 @@ class ECCommutativeCipher {
   // This method is not threadsafe.
   absl::StatusOr<std::string> Encrypt(absl::string_view plaintext);
 
+  // Encrypts a string with a given private key to a point on the elliptic
+  // curve.
+  //
+  // To encrypt, the string is hashed to a point on the curve which is then
+  // multiplied with the private key.
+  //
+  // The resulting point is returned encoded in compressed form as defined in
+  // ANSI X9.62 ECDSA.
+  //
+  // Returns an INVALID_ARGUMENT error code if an error occurs.
+  //
+  // This method is not threadsafe.
+  absl::StatusOr<std::string> Encrypt(absl::string_view plaintext,
+                                      const BigNum& private_key);
+
   // Encrypts an encoded point with the private key.
   //
   // Returns an INVALID_ARGUMENT error code if the input is not a valid encoding
@@ -159,6 +183,20 @@ class ECCommutativeCipher {
   //
   // This method is not threadsafe.
   absl::StatusOr<std::string> ReEncrypt(absl::string_view ciphertext);
+
+  // Encrypts an encoded point with a given private key.
+  //
+  // Returns an INVALID_ARGUMENT error code if the input is not a valid encoding
+  // of a point on this curve as defined in ANSI X9.62 ECDSA.
+  //
+  // The result is a point encoded in compressed form.
+  //
+  // This method can also be used to encrypt a value that has already been
+  // hashed to the curve.
+  //
+  // This method is not threadsafe.
+  absl::StatusOr<std::string> ReEncrypt(absl::string_view ciphertext,
+                                        const BigNum& private_key);
 
   // Encrypts an ElGamal ciphertext with the private key.
   //
@@ -189,6 +227,19 @@ class ECCommutativeCipher {
   // This method is not threadsafe.
   absl::StatusOr<std::string> Decrypt(absl::string_view ciphertext);
 
+  // Decrypts an encoded point with a given private key.
+  //
+  // Returns an INVALID_ARGUMENT error code if the input is not a valid encoding
+  // of a point on this curve as defined in ANSI X9.62 ECDSA or if `private_key`
+  // is not in [1, order), or INTERNAL if an OpenSSL operation fails. Safe to
+  // call with a `private_key` from any (including already-destroyed) Context.
+  //
+  // The result is a point encoded in compressed form.
+  //
+  // This method is not threadsafe.
+  absl::StatusOr<std::string> Decrypt(absl::string_view ciphertext,
+                                      const BigNum& private_key);
+
   // Hashes a string to a point on the elliptic curve using the
   // "try-and-increment" method.
   // See Section 5.2 of https://crypto.stanford.edu/~dabo/papers/bfibe.pdf.
@@ -201,14 +252,33 @@ class ECCommutativeCipher {
   // This method is not threadsafe.
   absl::StatusOr<std::string> HashToTheCurve(absl::string_view plaintext);
 
+  // Generates a new cryptographically strong random private key in (0, order)
+  // for this cipher's group.
+  //
+  // Returns a BigNum (bound to `context_`) to match Encrypt()/ReEncrypt()
+  // without raw-byte serialization or requiring a caller-owned Context.
+  // Do not call BN_CTX-backed BigNum methods on the returned key (or copies or
+  // values derived from it) concurrently with or after destroying this cipher;
+  // passing it to Encrypt()/ReEncrypt()/Decrypt(), comparisons, and
+  // ToBytes()/ToBytesPadded() is safe.
+  //
+  // This method is not threadsafe.
+  BigNum GeneratePrivateKey();
+
   // Returns the private key bytes so the key can be stored and reused.
   std::string GetPrivateKeyBytes() const;
+
+  // Returns the order of the group.
+  const BigNum& GetOrder() const;
 
  private:
   // Creates a new ECCommutativeCipher object with the given private key for
   // the given EC group.
   ECCommutativeCipher(std::unique_ptr<Context> context, ECGroup group,
                       BigNum private_key, HashType hash_type);
+  ECCommutativeCipher(std::unique_ptr<Context> context, ECGroup group,
+                      BigNum private_key, BigNum private_key_inverse,
+                      HashType hash_type);
 
   // Encrypts a point by multiplying the point with the private key.
   absl::StatusOr<ECPoint> Encrypt(const ECPoint& point);

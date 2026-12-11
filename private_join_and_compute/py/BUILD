@@ -16,24 +16,65 @@ load("@rules_python//python:packaging.bzl", "py_wheel")
 
 package(default_visibility = ["//visibility:public"])
 
-# Creates private_join_and_compute-0.0.1.whl
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+config_setting(
+    name = "linux_aarch64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+config_setting(
+    name = "macos_arm64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+config_setting(
+    name = "macos_x86_64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+# Creates private_join_and_compute-0.0.1-cp312-cp312-<platform>.whl
 py_wheel(
     name = "private_join_and_compute_wheel",
+    # This should match the project name on PyPI. It's also the name that is used to refer to the
+    # package in other packages' dependencies.
+    abi = "cp312",
     classifiers = [
         "License :: OSI Approved :: Apache Software License",
     ],
     description_file = "README",
-    # This should match the project name on PyPI. It's also the name that is used to refer to the
-    # package in other packages' dependencies.
     distribution = "private_join_and_compute",
-    python_tag = "py3",
+    platform = select({
+        ":linux_x86_64": "linux_x86_64",
+        ":linux_aarch64": "linux_aarch64",
+        ":macos_arm64": "macosx_11_0_arm64",
+        ":macos_x86_64": "macosx_10_15_x86_64",
+    }),
+    python_tag = "cp312",
     requires = [
         "absl-py",
+        "cffi",
         "six",
     ],
     version = "0.0.1",
     deps = [
         "//private_join_and_compute/py/ciphers:ec_cipher",
+        "//private_join_and_compute/py/crypto_util:_ssl_util_cffi.so",
         "//private_join_and_compute/py/crypto_util:converters",
         "//private_join_and_compute/py/crypto_util:elliptic_curve",
         "//private_join_and_compute/py/crypto_util:ssl_util",

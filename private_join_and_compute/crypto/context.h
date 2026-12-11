@@ -158,10 +158,10 @@ class Context {
   // Returns a BigNum that is relatively prime to the num and less than the num.
   virtual BigNum RelativelyPrimeRandomLessThan(const BigNum& num);
 
-  inline const BigNum& Zero() const { return zero_bn_; }
-  inline const BigNum& One() const { return one_bn_; }
-  inline const BigNum& Two() const { return two_bn_; }
-  inline const BigNum& Three() const { return three_bn_; }
+  const BigNum& Zero() const { return zero_bn_; }
+  const BigNum& One() const { return one_bn_; }
+  const BigNum& Two() const { return two_bn_; }
+  const BigNum& Three() const { return three_bn_; }
 
  private:
   BnCtxPtr bn_ctx_;

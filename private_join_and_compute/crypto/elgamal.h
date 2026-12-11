@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/ec_group.h"
 #include "private_join_and_compute/crypto/ec_point.h"
 
@@ -75,7 +76,7 @@ GenerateKeyPair(const ECGroup& ec_group);
 
 // Joins the public key shares in a public key. The shares should be nonempty.
 absl::StatusOr<std::unique_ptr<PublicKey>> GeneratePublicKeyFromShares(
-    const std::vector<std::unique_ptr<elgamal::PublicKey>>& shares);
+    absl::Span<const std::unique_ptr<elgamal::PublicKey>> shares);
 
 // Homomorphically multiply two ciphertexts.
 // (Note: this corresponds to addition in the EC group.)

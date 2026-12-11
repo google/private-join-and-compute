@@ -33,6 +33,7 @@ cc_library(
     deps = [
         ":openssl_includes",
         "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:check",
         "@boringssl//:ssl",
     ],
 )
@@ -51,6 +52,7 @@ cc_library(
         ":openssl_includes",
         ":openssl_init",
         "//private_join_and_compute/util:status_includes",
+        "@abseil-cpp//absl/base",
         "@abseil-cpp//absl/flags:flag",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:check",
@@ -108,7 +110,9 @@ cc_library(
         ":ec_util",
         "//private_join_and_compute/util:status_includes",
         "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/memory",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 
@@ -160,6 +164,7 @@ cc_library(
         ":bn_util",
         ":ec_util",
         ":elgamal",
+        ":openssl_includes",
         "//private_join_and_compute/util:status_includes",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:check",
@@ -180,6 +185,7 @@ cc_library(
         ":mont_mul",
         "//private_join_and_compute/util:status_includes",
         "@abseil-cpp//absl/base",
+        "@abseil-cpp//absl/flags:flag",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/strings",
     ],
@@ -200,6 +206,7 @@ cc_library(
         ":mont_mul",
         ":paillier",
         "//private_join_and_compute/util:status_includes",
+        "@abseil-cpp//absl/memory",
         "@abseil-cpp//absl/strings",
     ],
 )
@@ -255,6 +262,7 @@ cc_library(
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 
@@ -271,6 +279,7 @@ cc_library(
         ":ec_util",
         ":elgamal",
         "//private_join_and_compute/util:status_includes",
+        "@abseil-cpp//absl/memory",
         "@abseil-cpp//absl/strings",
     ],
 )
@@ -291,6 +300,7 @@ cc_library(
         "//private_join_and_compute/crypto/proto:proto_util",
         "//private_join_and_compute/util:status_includes",
         "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 
@@ -326,6 +336,7 @@ cc_library(
         "//private_join_and_compute/crypto/proto:proto_util",
         "//private_join_and_compute/util:status_includes",
         "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 

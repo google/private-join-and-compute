@@ -24,6 +24,7 @@
 #include "absl/memory/memory.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/ec_group.h"
 #include "private_join_and_compute/crypto/ec_point.h"
@@ -53,7 +54,7 @@ GenerateKeyPair(const ECGroup& ec_group) {
 }
 
 absl::StatusOr<std::unique_ptr<PublicKey>> GeneratePublicKeyFromShares(
-    const std::vector<std::unique_ptr<elgamal::PublicKey>>& shares) {
+    absl::Span<const std::unique_ptr<elgamal::PublicKey>> shares) {
   if (shares.empty()) {
     return absl::InvalidArgumentError(
         "ElGamal::GeneratePublicKeyFromShares() : empty shares provided");

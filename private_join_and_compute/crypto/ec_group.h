@@ -48,6 +48,11 @@ class ECGroup {
   // (All supported curves in BoringSSL have prime order.)
   static absl::StatusOr<ECGroup> Create(int curve_id, Context* context);
 
+  // Clones the ECGroup object.
+  //
+  // This function is thread-safe.
+  absl::StatusOr<ECGroup> Clone(Context* context) const;
+
   // Generates a new private key. The private key is a cryptographically strong
   // pseudo-random number in the range (0, order).
   BigNum GeneratePrivateKey() const;
@@ -153,14 +158,14 @@ class ECGroup {
   Context* context_;
   ECGroupPtr group_;
   // The order of this group.
-  BigNum order_;
+  const BigNum order_;
   // The cofactor of this group.
-  BigNum cofactor_;
+  const BigNum cofactor_;
   // The parameters of the curve. These values are used to hash a number to a
   // point on the curve.
-  CurveParams curve_params_;
+  const CurveParams curve_params_;
   // Constant used to evaluate if a number is a quadratic residue.
-  BigNum p_minus_one_over_two_;
+  const BigNum p_minus_one_over_two_;
 
   absl::StatusOr<ECPoint> GetPointByHashingToCurveInternal(
       const BigNum& x) const;

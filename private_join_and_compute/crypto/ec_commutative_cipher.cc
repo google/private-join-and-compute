@@ -21,10 +21,13 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "private_join_and_compute/crypto/big_num.h"
+#include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/crypto/ec_group.h"
 #include "private_join_and_compute/crypto/elgamal.h"
+#include "private_join_and_compute/crypto/openssl.inc"
 
 namespace private_join_and_compute {
 
@@ -42,6 +45,16 @@ BigNum InvertPrivateScalar(const BigNum& scalar, const ECGroup& ec_group,
 }
 
 }  // namespace
+
+ECCommutativeCipher::ECCommutativeCipher(std::unique_ptr<Context> context,
+                                         ECGroup group, BigNum private_key,
+                                         BigNum private_key_inverse,
+                                         HashType hash_type)
+    : context_(std::move(context)),
+      group_(std::move(group)),
+      private_key_(std::move(private_key)),
+      private_key_inverse_(std::move(private_key_inverse)),
+      hash_type_(hash_type) {}
 
 ECCommutativeCipher::ECCommutativeCipher(std::unique_ptr<Context> context,
                                          ECGroup group, BigNum private_key,
@@ -86,17 +99,24 @@ ECCommutativeCipher::CreateFromKey(int curve_id, absl::string_view key_bytes,
   if (!group.ok()) {
     return group.status();
   }
+  return CreateFromKey(curve_id, key_bytes, hash_type, *std::move(group),
+                       std::move(context));
+}
+
+absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
+ECCommutativeCipher::CreateFromKey(int curve_id, absl::string_view key_bytes,
+                                   HashType hash_type, ECGroup group,
+                                   std::unique_ptr<Context> context) {
   if (!ECCommutativeCipher::ValidateHashType(hash_type)) {
     return absl::InvalidArgumentError("Invalid hash type.");
   }
   BigNum private_key = context->CreateBigNum(key_bytes);
-  auto status = group->CheckPrivateKey(private_key);
+  auto status = group.CheckPrivateKey(private_key);
   if (!status.ok()) {
     return status;
   }
-  return std::unique_ptr<ECCommutativeCipher>(
-      new ECCommutativeCipher(std::move(context), *std::move(group),
-                              std::move(private_key), hash_type));
+  return std::unique_ptr<ECCommutativeCipher>(new ECCommutativeCipher(
+      std::move(context), std::move(group), std::move(private_key), hash_type));
 }
 
 absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
@@ -116,9 +136,29 @@ ECCommutativeCipher::CreateWithKeyFromSeed(int curve_id,
     return absl::InvalidArgumentError("Invalid hash type.");
   }
   BigNum private_key = context->PRF(seed_bytes, tag_bytes, group->GetOrder());
+  if (absl::Status status = group->CheckPrivateKey(private_key); !status.ok()) {
+    return status;
+  }
   return std::unique_ptr<ECCommutativeCipher>(
       new ECCommutativeCipher(std::move(context), *std::move(group),
                               std::move(private_key), hash_type));
+}
+
+absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
+ECCommutativeCipher::Clone() const {
+  auto context = std::make_unique<Context>();
+  absl::StatusOr<ECGroup> group = group_.Clone(context.get());
+  if (!group.ok()) {
+    return group.status();
+  }
+  int padding_length = (group->GetOrder().BitLength() + 7) / 8;
+  BigNum private_key =
+      context->CreateBigNum(private_key_.ToBytesPadded(padding_length));
+  BigNum private_key_inverse =
+      context->CreateBigNum(private_key_inverse_.ToBytesPadded(padding_length));
+  return std::unique_ptr<ECCommutativeCipher>(new ECCommutativeCipher(
+      std::move(context), *std::move(group), std::move(private_key),
+      std::move(private_key_inverse), hash_type_));
 }
 
 absl::StatusOr<std::string> ECCommutativeCipher::Encrypt(
@@ -134,6 +174,19 @@ absl::StatusOr<std::string> ECCommutativeCipher::Encrypt(
   return encrypted_point->ToBytesCompressed();
 }
 
+absl::StatusOr<std::string> ECCommutativeCipher::Encrypt(
+    absl::string_view plaintext, const BigNum& private_key) {
+  absl::StatusOr<ECPoint> hashed_point = HashToTheCurveInternal(plaintext);
+  if (!hashed_point.ok()) {
+    return hashed_point.status();
+  }
+  absl::StatusOr<ECPoint> encrypted_point = hashed_point->Mul(private_key);
+  if (!encrypted_point.ok()) {
+    return encrypted_point.status();
+  }
+  return encrypted_point->ToBytesCompressed();
+}
+
 absl::StatusOr<std::string> ECCommutativeCipher::ReEncrypt(
     absl::string_view ciphertext) {
   absl::StatusOr<ECPoint> point = group_.CreateECPoint(ciphertext);
@@ -141,6 +194,19 @@ absl::StatusOr<std::string> ECCommutativeCipher::ReEncrypt(
     return point.status();
   }
   absl::StatusOr<ECPoint> reencrypted_point = Encrypt(*point);
+  if (!reencrypted_point.ok()) {
+    return reencrypted_point.status();
+  }
+  return reencrypted_point->ToBytesCompressed();
+}
+
+absl::StatusOr<std::string> ECCommutativeCipher::ReEncrypt(
+    absl::string_view ciphertext, const BigNum& private_key) {
+  absl::StatusOr<ECPoint> point = group_.CreateECPoint(ciphertext);
+  if (!point.ok()) {
+    return point.status();
+  }
+  absl::StatusOr<ECPoint> reencrypted_point = point->Mul(private_key);
   if (!reencrypted_point.ok()) {
     return reencrypted_point.status();
   }
@@ -198,6 +264,35 @@ absl::StatusOr<std::string> ECCommutativeCipher::Decrypt(
   return decrypted_point->ToBytesCompressed();
 }
 
+absl::StatusOr<std::string> ECCommutativeCipher::Decrypt(
+    absl::string_view ciphertext, const BigNum& private_key) {
+  // Validate [1, order) so 0/order cannot yield a silent 0 inverse under
+  // Fermat's Little Theorem; Encrypt/ReEncrypt omit this for legacy callers.
+  absl::Status key_status = group_.CheckPrivateKey(private_key);
+  if (!key_status.ok()) {
+    return key_status;
+  }
+  absl::StatusOr<ECPoint> point = group_.CreateECPoint(ciphertext);
+  if (!point.ok()) {
+    return point.status();
+  }
+  // Duplicate directly via BN_dup to bind to `context_` without copying key
+  // bytes into an uncleared std::string.
+  BigNum::BignumPtr duplicated_key(BN_dup(private_key.GetConstBignumPtr()));
+  if (duplicated_key == nullptr) {
+    return absl::InternalError(
+        absl::StrCat("BN_dup failed: ", OpenSSLErrorString()));
+  }
+  BigNum local_private_key = context_->CreateBigNum(std::move(duplicated_key));
+  BigNum private_key_inverse =
+      InvertPrivateScalar(local_private_key, group_, *context_);
+  absl::StatusOr<ECPoint> decrypted_point = point->Mul(private_key_inverse);
+  if (!decrypted_point.ok()) {
+    return decrypted_point.status();
+  }
+  return decrypted_point->ToBytesCompressed();
+}
+
 absl::StatusOr<ECPoint> ECCommutativeCipher::HashToTheCurveInternal(
     absl::string_view plaintext) {
   absl::StatusOr<ECPoint> point;
@@ -225,8 +320,17 @@ absl::StatusOr<std::string> ECCommutativeCipher::HashToTheCurve(
   return point->ToBytesCompressed();
 }
 
+BigNum ECCommutativeCipher::GeneratePrivateKey() {
+  return group_.GeneratePrivateKey();
+}
+
 std::string ECCommutativeCipher::GetPrivateKeyBytes() const {
-  return private_key_.ToBytes();
+  int padding_length = (group_.GetOrder().BitLength() + 7) / 8;
+  return private_key_.ToBytesPadded(padding_length);
+}
+
+const BigNum& ECCommutativeCipher::GetOrder() const {
+  return group_.GetOrder();
 }
 
 }  // namespace private_join_and_compute

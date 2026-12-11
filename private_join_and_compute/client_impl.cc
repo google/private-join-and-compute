@@ -16,6 +16,8 @@
 #include "private_join_and_compute/client_impl.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -38,31 +40,69 @@ PrivateIntersectionSumProtocolClientImpl::
       values_(values),
       p_(ctx_->GenerateSafePrime(modulus_size / 2)),
       q_(ctx_->GenerateSafePrime(modulus_size / 2)),
-      intersection_sum_(ctx->Zero()),
-      ec_cipher_(std::move(
-          ECCommutativeCipher::CreateWithNewKey(
-              NID_X9_62_prime256v1, ECCommutativeCipher::HashType::SHA256)
-              .value())) {}
+      intersection_sum_(ctx->Zero()) {
+  while (p_ == q_) {
+    q_ = ctx_->GenerateSafePrime(modulus_size / 2);
+  }
+}
 
 StatusOr<PrivateIntersectionSumClientMessage::ClientRoundOne>
 PrivateIntersectionSumProtocolClientImpl::ReEncryptSet(
     const PrivateIntersectionSumServerMessage::ServerRoundOne& message) {
+  if (elements_.size() != values_.size()) {
+    return InvalidArgumentError(
+        "PrivateIntersectionSumProtocolClientImpl: the number of elements must "
+        "match the number of values.");
+  }
+
+  if (ec_cipher_ == nullptr) {
+    StatusOr<std::unique_ptr<ECCommutativeCipher>> ec_cipher =
+        ECCommutativeCipher::CreateWithNewKey(
+            NID_X9_62_prime256v1, ECCommutativeCipher::HashType::SHA256);
+    if (!ec_cipher.ok()) {
+      return ec_cipher.status();
+    }
+    ec_cipher_ = *std::move(ec_cipher);
+  }
+
   private_paillier_ = std::make_unique<PrivatePaillier>(ctx_, p_, q_, 2);
   BigNum pk = p_ * q_;
   PrivateIntersectionSumClientMessage::ClientRoundOne result;
   *result.mutable_public_key() = pk.ToBytes();
+  std::vector<EncryptedElement> encrypted_set;
+  encrypted_set.reserve(elements_.size());
   for (size_t i = 0; i < elements_.size(); i++) {
-    EncryptedElement* element = result.mutable_encrypted_set()->add_elements();
+    EncryptedElement element;
     StatusOr<std::string> encrypted = ec_cipher_->Encrypt(elements_[i]);
     if (!encrypted.ok()) {
       return encrypted.status();
     }
-    *element->mutable_element() = encrypted.value();
+    *element.mutable_element() = std::move(encrypted).value();
     StatusOr<BigNum> value = private_paillier_->Encrypt(values_[i]);
     if (!value.ok()) {
       return value.status();
     }
-    *element->mutable_associated_data() = value.value().ToBytes();
+    *element.mutable_associated_data() = value.value().ToBytes();
+    encrypted_set.push_back(std::move(element));
+  }
+  // Sort by ciphertext so that the position of each element in the message
+  // induces a pseudorandom permutation under `ec_cipher_`'s ephemeral key,
+  // hiding which of the client's input rows end up in the intersection.
+  std::sort(encrypted_set.begin(), encrypted_set.end(),
+            [](const EncryptedElement& a, const EncryptedElement& b) {
+              return a.element() < b.element();
+            });
+  if (std::adjacent_find(
+          encrypted_set.begin(), encrypted_set.end(),
+          [](const EncryptedElement& a, const EncryptedElement& b) {
+            return a.element() == b.element();
+          }) != encrypted_set.end()) {
+    return InvalidArgumentError(
+        "PrivateIntersectionSumProtocolClientImpl: duplicate elements are not "
+        "supported.");
+  }
+  for (EncryptedElement& element : encrypted_set) {
+    *result.mutable_encrypted_set()->add_elements() = std::move(element);
   }
 
   std::vector<EncryptedElement> reencrypted_set;

@@ -13,17 +13,29 @@
  * limitations under the License.
  */
 
+#include <glob.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
-#include <exception>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <ctime>
 #include <filesystem>  // NOLINT
+#include <fstream>
+#include <ios>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <system_error>  // NOLINT
+#include <vector>
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/time.h"
 #include "private_join_and_compute/util/file.h"
 #include "private_join_and_compute/util/status.inc"
 
@@ -44,12 +56,20 @@ class PosixFile : public File {
           absl::StrCat("Open failed:", "File with name ", current_fname_,
                        " has already been opened, close it first."));
     }
-    f_ = fopen(file_name.data(), mode.data());
+    const std::string path(file_name);
+    const std::string mode_str(mode);
+    errno = 0;
+    f_ = fopen(path.c_str(), mode_str.c_str());
     if (nullptr == f_) {
-      return absl::NotFoundError(
-          absl::StrCat("Open failed:", "Error opening file ", file_name));
+      const int err = errno;
+      if (err == 0) {
+        return InternalError(
+            absl::StrCat("Open failed: Error opening file ", path));
+      }
+      return absl::ErrnoToStatus(
+          err, absl::StrCat("Open failed: Error opening file ", path));
     }
-    current_fname_ = std::string(file_name);
+    current_fname_ = path;
     return OkStatus();
   }
 
@@ -58,11 +78,14 @@ class PosixFile : public File {
       return InternalError(
           absl::StrCat("Close failed:", "There is no opened file."));
     }
-    if (fclose(f_)) {
+    // fclose() releases the stream even when it fails, so clear f_ first to
+    // keep the destructor from closing it again.
+    FILE* f = f_;
+    f_ = nullptr;
+    if (fclose(f)) {
       return InternalError(
           absl::StrCat("Close failed:", "Error closing file ", current_fname_));
     }
-    f_ = nullptr;
     return OkStatus();
   }
 
@@ -150,22 +173,41 @@ class PosixFile : public File {
   char buffer_[LINE_MAX];
 };
 
+// glob() error callback: a missing directory just means no matches, but any
+// other error (e.g. EACCES, EIO) aborts the glob so MatchFiles reports it.
+int AbortGlobUnlessMissing(const char* /*path*/, int error) {
+  return error != ENOENT && error != ENOTDIR;
+}
+
 }  // namespace
 
 File* File::GetFile() { return new PosixFile(); }
 
 Status RenameFile(absl::string_view from, absl::string_view to) {
-  if (0 != rename(from.data(), to.data())) {
-    return InternalError(absl::StrCat(
-        "RenameFile failed:", "Cannot rename file, ", from, " to file, ", to));
+  const std::string from_path(from);
+  const std::string to_path(to);
+  errno = 0;
+  if (0 != rename(from_path.c_str(), to_path.c_str())) {
+    const int err = errno;
+    const std::string msg =
+        absl::StrCat("RenameFile failed: Cannot rename file, ", from_path,
+                     " to file, ", to_path);
+    return err != 0 ? absl::ErrnoToStatus(err, msg) : InternalError(msg);
   }
   return OkStatus();
 }
 
 Status DeleteFile(absl::string_view file_name) {
-  if (0 != remove(file_name.data())) {
-    return InternalError(
-        absl::StrCat("DeleteFile failed:", "Cannot delete file, ", file_name));
+  const std::string path(file_name);
+  errno = 0;
+  if (0 != remove(path.c_str())) {
+    const int err = errno;
+    if (err == ENOENT) {
+      return absl::NotFoundError(absl::StrCat("File does not exist: ", path));
+    }
+    const std::string msg =
+        absl::StrCat("DeleteFile failed: Cannot delete file, ", path);
+    return err != 0 ? absl::ErrnoToStatus(err, msg) : InternalError(msg);
   }
   return OkStatus();
 }
@@ -174,11 +216,16 @@ Status DeleteFile(absl::string_view file_name) {
 // Returns Status::OK for success.
 // Error code in case of an error depends on the underlying implementation.
 Status FileExists(absl::string_view file_name) {
-  std::string file_path = std::string(file_name);
-  if (std::filesystem::exists(file_path)) {
+  const std::string file_path(file_name);
+  std::error_code error;
+  if (std::filesystem::exists(file_path, error)) {
     return OkStatus();
   }
-  return absl::NotFoundError(absl::StrCat("File does not exist: ", file_name));
+  if (error) {
+    return absl::ErrnoToStatus(
+        error.value(), absl::StrCat("FileExists failed for ", file_path));
+  }
+  return absl::NotFoundError(absl::StrCat("File does not exist: ", file_path));
 }
 
 // Recursively creates a directory.
@@ -189,14 +236,26 @@ Status RecursivelyCreateDir(absl::string_view dir_name) {
   std::error_code error;
   bool created = std::filesystem::create_directories(dir_path, error);
   if (error) {
-    return absl::InternalError(
+    const std::string msg =
         absl::StrCat("RecursivelyCreateDir failed: Error (", error.value(),
-                     ": ", error.message(), ") for directory: ", dir_path));
+                     ": ", error.message(), ") for directory: ", dir_path);
+    return error.value() != 0 ? absl::ErrnoToStatus(error.value(), msg)
+                              : absl::InternalError(msg);
   }
   if (!created) {
-    return absl::AlreadyExistsError(absl::StrCat(
-        "Directories already exist or creation failed for another reason: ",
-        dir_path));
+    bool is_dir = std::filesystem::is_directory(dir_path, error);
+    if (error) {
+      const std::string msg =
+          absl::StrCat("RecursivelyCreateDir failed: Error (", error.value(),
+                       ": ", error.message(), ") for directory: ", dir_path);
+      return error.value() != 0 ? absl::ErrnoToStatus(error.value(), msg)
+                                : absl::InternalError(msg);
+    }
+    if (!is_dir) {
+      return absl::AlreadyExistsError(absl::StrCat(
+          "Directories already exist or creation failed for another reason: ",
+          dir_path));
+    }
   }
   return OkStatus();
 }
@@ -206,11 +265,106 @@ Status RecursivelyDeleteDir(absl::string_view dir_name) {
   std::error_code error;
   std::filesystem::remove_all(dir_path, error);
   if (error) {
-    return absl::InternalError(
+    const std::string msg =
         absl::StrCat("RecursivelyDeleteDir failed: Error (", error.value(),
-                     ": ", error.message(), ") for directory: ", dir_path));
+                     ": ", error.message(), ") for directory: ", dir_path);
+    return error.value() != 0 ? absl::ErrnoToStatus(error.value(), msg)
+                              : absl::InternalError(msg);
   }
   return OkStatus();
+}
+
+StatusOr<std::string> GetFileContents(absl::string_view file_name) {
+  const std::string path(file_name);
+  std::error_code error;
+  if (std::filesystem::is_directory(path, error)) {
+    return InternalError(
+        absl::StrCat("GetFileContents failed: ", path, " is a directory"));
+  }
+  // Reads until EOF instead of trusting a size taken before opening, which a
+  // concurrent RenameFile() over `path` could make stale.
+  std::ifstream in(path, std::ios::binary);
+  if (!in.is_open()) {
+    if (!std::filesystem::exists(path, error) && !error) {
+      return absl::NotFoundError(absl::StrCat("File does not exist: ", path));
+    }
+    return InternalError(
+        absl::StrCat("GetFileContents failed: Cannot open ", path));
+  }
+  std::string content{std::istreambuf_iterator<char>(in),
+                      std::istreambuf_iterator<char>()};
+  if (in.bad()) {
+    return InternalError(
+        absl::StrCat("GetFileContents failed: Cannot read ", path));
+  }
+  return content;
+}
+
+Status SetFileContents(absl::string_view file_name, absl::string_view content) {
+  std::unique_ptr<File> file(File::GetFile());
+  Status status = file->Open(file_name, "wb");
+  if (!status.ok()) return status;
+  status = file->Write(content, content.size());
+  Status closed = file->Close();
+  return status.ok() ? closed : status;
+}
+
+StatusOr<std::vector<std::string>> MatchFiles(absl::string_view pattern) {
+  glob_t glob_result = {};
+  const int result = glob(std::string(pattern).c_str(), /*flags=*/0,
+                          &AbortGlobUnlessMissing, &glob_result);
+  std::vector<std::string> matches;
+  if (result == 0 && glob_result.gl_pathv != nullptr) {
+    matches.assign(glob_result.gl_pathv,
+                   glob_result.gl_pathv + glob_result.gl_pathc);
+  }
+  globfree(&glob_result);
+  if (result != 0 && result != GLOB_NOMATCH) {
+    return InternalError(absl::StrCat("MatchFiles failed: glob error ", result,
+                                      " for ", pattern));
+  }
+  return matches;
+}
+
+StatusOr<absl::Time> GetModificationTime(absl::string_view file_name) {
+  const std::string path(file_name);
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0) {
+    if (errno == ENOENT) {
+      return absl::NotFoundError(absl::StrCat("File does not exist: ", path));
+    }
+    return InternalError(absl::StrCat(
+        "GetModificationTime failed: Cannot stat ", path, ": ",
+        std::error_code(errno, std::generic_category()).message()));
+  }
+#ifdef __APPLE__
+  const struct timespec& mtime = st.st_mtimespec;
+#else
+  const struct timespec& mtime = st.st_mtim;
+#endif
+  return absl::TimeFromTimespec(mtime);
+}
+
+std::string Basename(absl::string_view path) {
+  return std::filesystem::path(std::string(path)).filename().string();
+}
+
+StatusOr<int64_t> GetFileSize(absl::string_view file_name) {
+  const std::string path(file_name);
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0) {
+    if (errno == ENOENT) {
+      return absl::NotFoundError(absl::StrCat("File does not exist: ", path));
+    }
+    return InternalError(absl::StrCat(
+        "GetFileSize failed: Cannot stat ", path, ": ",
+        std::error_code(errno, std::generic_category()).message()));
+  }
+  if (!S_ISREG(st.st_mode)) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("Not a regular file: ", path));
+  }
+  return static_cast<int64_t>(st.st_size);
 }
 
 }  // namespace private_join_and_compute

@@ -31,6 +31,7 @@ cc_library(
         "status_macros.h",
     ],
     deps = [
+        "@abseil-cpp//absl/base",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@protobuf//:protobuf_lite",
@@ -63,6 +64,7 @@ cc_library(
     deps = [
         ":status_includes",
         "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -74,6 +76,7 @@ cc_test(
     ],
     deps = [
         ":file",
+        "@abseil-cpp//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -115,11 +118,13 @@ cc_library(
     deps = [
         ":file",
         ":status_includes",
+        "@abseil-cpp//absl/base",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/memory",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/types:span",
         "@protobuf//:protobuf_lite",
     ],
 )
@@ -204,6 +209,7 @@ cc_library(
         "//private_join_and_compute/crypto:bn_util",
         "//private_join_and_compute/crypto:ec_util",
         "//private_join_and_compute/crypto:elgamal_proto",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 

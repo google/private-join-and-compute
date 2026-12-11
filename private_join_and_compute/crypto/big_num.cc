@@ -106,6 +106,15 @@ std::string BigNum::ToBytes() const {
   return bytes;
 }
 
+std::string BigNum::ToBytesPadded(int length) const {
+  CHECK(IsNonNegative()) << "Cannot serialize a negative BigNum.";
+  std::string bytes(length, 0);
+  CRYPTO_CHECK(1 ==
+               BN_bn2bin_padded(reinterpret_cast<unsigned char*>(bytes.data()),
+                                length, bn_.get()));
+  return bytes;
+}
+
 absl::StatusOr<uint64_t> BigNum::ToIntValue() const {
   uint64_t val;
   if (!BN_get_u64(bn_.get(), &val)) {

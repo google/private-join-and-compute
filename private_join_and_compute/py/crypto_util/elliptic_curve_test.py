@@ -28,7 +28,6 @@ from private_join_and_compute.py.crypto_util.ssl_util import TempBNs
 from private_join_and_compute.py.crypto_util.supported_curves import SupportedCurve
 from private_join_and_compute.py.crypto_util.supported_hashes import HashType
 
-
 # Equivalent to C++ curve NID_X9_62_prime256v1
 TEST_CURVE = SupportedCurve.SECP256R1
 TEST_CURVE_ID = TEST_CURVE.id

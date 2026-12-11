@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/crypto/ec_point.h"
 #include "private_join_and_compute/crypto/elgamal.pb.h"
@@ -54,7 +55,7 @@ Status GenerateElGamalKeyPair(int curve_id, absl::string_view pub_key_filename,
 }
 
 Status ComputeJointElGamalPublicKey(
-    int curve_id, const std::vector<std::string>& shares_filenames,
+    int curve_id, absl::Span<const std::string> shares_filenames,
     absl::string_view join_pub_key_key_filename) {
   if (shares_filenames.empty()) {
     return InvalidArgumentError(

@@ -59,7 +59,8 @@ void ExpectFileContainsRecords(absl::string_view filename,
   while (reader->HasMore().value()) {
     std::string raw_record;
     EXPECT_OK(reader->Read(&raw_record));
-    ids_read.push_back(ProtoUtils::FromString<TestProto>(raw_record).record());
+    ids_read.emplace_back(
+        ProtoUtils::FromString<TestProto>(raw_record).record());
   }
   EXPECT_THAT(ids_read, ElementsAreArray(expected_ids));
 }
@@ -206,7 +207,7 @@ TEST(FileTest, MultiSortReaderSortsBasedOnProtoKeyField) {
   auto msr = std::unique_ptr<MultiSortedReader<std::string>>(
       MultiSortedReader<std::string>::Get());
   EXPECT_OK(msr->Open(filenames, [](absl::string_view raw_data) {
-    return ProtoUtils::FromString<TestProto>(raw_data).record();
+    return std::string(ProtoUtils::FromString<TestProto>(raw_data).record());
   }));
   std::string data;
   EXPECT_TRUE(msr->HasMore().value());
@@ -340,7 +341,8 @@ TEST(FileTest, LineWriterTest) {
 TEST(ShardingWriterTest, WritesInShards) {
   auto writer = ShardingWriter<std::string>::Get(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       /*max_bytes=*/1);
   writer->SetShardPrefix(TempDir() + "test_file");
@@ -361,7 +363,8 @@ TEST(ShardingWriterTest, WritesInShards) {
 TEST(ShardingWriterTest, WritesInSortedShards) {
   auto writer = ShardingWriter<std::string>::Get(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       /*max_bytes=*/100);
   writer->SetShardPrefix(TempDir() + "test_file");
@@ -378,7 +381,8 @@ TEST(ShardingWriterTest, WritesInSortedShards) {
 TEST(ShardingWriterTest, CreatesNoShardsWhenNoRecordsWritten) {
   auto writer = ShardingWriter<std::string>::Get(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       /*max_bytes=*/1);
   writer->SetShardPrefix(TempDir() + "test_file");
@@ -388,7 +392,8 @@ TEST(ShardingWriterTest, CreatesNoShardsWhenNoRecordsWritten) {
 TEST(ShardingWriterTest, FailsIfWriteBeforeSettingOutputFilenames) {
   auto writer = ShardingWriter<std::string>::Get(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       /*max_bytes=*/100);
   ExpectInternalErrorWithSubstring(
@@ -399,7 +404,8 @@ TEST(ShardingWriterTest, FailsIfWriteBeforeSettingOutputFilenames) {
 TEST(ShardingWriterTest, FailsIfCloseBeforeSettingOutputFilenames) {
   auto writer = ShardingWriter<std::string>::Get(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       /*max_bytes=*/100);
   ExpectInternalErrorWithSubstring(
@@ -423,7 +429,8 @@ TEST(ShardingMergerTest, MergesMultipleFilesCorrectly) {
   ShardMerger<std::string> merger;
   EXPECT_OK(merger.Merge(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       {TempDir() + "test_file0", TempDir() + "test_file1"},
       TempDir() + "output"));
@@ -458,7 +465,8 @@ TEST(ShardingMergerTest, MergesSingleFileCorrectly) {
   ShardMerger<std::string> merger;
   EXPECT_OK(merger.Merge(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       {TempDir() + "test_file0"}, TempDir() + "output"));
 
@@ -479,7 +487,8 @@ TEST(ShardingMergerTest, CreatesEmptyFileIfNoShardsProvided) {
   ShardMerger<std::string> merger;
   EXPECT_OK(merger.Merge(
       [](absl::string_view raw_record) {
-        return ProtoUtils::FromString<TestProto>(raw_record).record();
+        return std::string(
+            ProtoUtils::FromString<TestProto>(raw_record).record());
       },
       {} /* no shard files */, TempDir() + "output"));
 

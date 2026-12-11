@@ -24,6 +24,7 @@
 #include "absl/container/node_hash_map.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/crypto/fixed_base_exp.h"
@@ -98,13 +99,23 @@ BigNum GetGeneratorForSafePrime(Context* ctx, const BigNum& p) {
              << " generator_try_count: " << kGeneratorTryCount;
 }
 
-// Returns a BigNum, g, that is a generator for Zn*, where n is the product
-// of 2 safe primes.
+// Returns a BigNum, g, that is a generator for J_N^+ (the index-2 Jacobi +1
+// subgroup of Zn*), where n is the product of 2 odd safe primes > 5.
 BigNum GetGeneratorForSafeModulus(Context* ctx, const BigNum& n) {
-  // As explained in Damgard-Jurik-Nielsen, if n is the product of safe primes,
-  // it is sufficient to choose a random number x in Z*n and return
-  // g = -(x^2) mod n
+  // As explained in Damgard-Jurik-Nielsen, for safe primes p, q > 5 (so
+  // p, q ≡ 3 mod 4), choosing x in Z*n with gcd(x - 1, n) = 1 and
+  // gcd(x + 1, n) = 1 guarantees g_0 = -x^2 mod n has order (p - 1)(q - 1)/2
+  // and generates the full Jacobi +1 subgroup J_N^+. Skip the ±1 exclusion for
+  // toy/invalid moduli (n <= 5, even, or divisible by 3) so degenerate test
+  // inputs cannot loop forever.
   BigNum x = ctx->RelativelyPrimeRandomLessThan(n);
+  if (n <= ctx->CreateBigNum(5) || !n.IsBitSet(0) ||
+      (n % ctx->Three()).IsZero()) {
+    return n - x.ModSqr(n);
+  }
+  while (!(x - ctx->One()).Gcd(n).IsOne() || !(x + ctx->One()).Gcd(n).IsOne()) {
+    x = ctx->RelativelyPrimeRandomLessThan(n);
+  }
   return n - x.ModSqr(n);
 }
 
@@ -142,9 +153,10 @@ std::vector<BigNum> GetPrecomp(Context* ctx, const BigNum& num,
 
 // Returns a vector of (1 / (k!)) * n^(k - 1) mod p^j for 2 <= k <= j <= s.
 // Reuses the values from GetPrecomp function output, precomp.
-std::unique_ptr<BigNumTable> GetDecryptPrecomp(
-    Context* ctx, const std::vector<BigNum>& precomp,
-    const std::vector<BigNum>& powers, int s) {
+std::unique_ptr<BigNumTable> GetDecryptPrecomp(Context* ctx,
+                                               absl::Span<const BigNum> precomp,
+                                               absl::Span<const BigNum> powers,
+                                               int s) {
   // The first index is k and the second one is j from the Theorem 1 algorithm
   // of Damgaard-Jurik-Nielsen paper.
   // The table indices are [2, s] in each dimension with the following
@@ -171,8 +183,8 @@ std::unique_ptr<BigNumTable> GetDecryptPrecomp(
 // Computes (1 + powers[1])^message via binomial expansion (message=m):
 // 1 + mn + C(m, 2)n^2 + ... + C(m, s)n^s mod n^(s + 1)
 BigNum ComputeByBinomialExpansion(Context* ctx,
-                                  const std::vector<BigNum>& precomp,
-                                  const std::vector<BigNum>& powers,
+                                  absl::Span<const BigNum> precomp,
+                                  absl::Span<const BigNum> powers,
                                   const BigNum& message) {
   // Refer to Section 4.2 Optimizations of Encryption from the Damgaard-Jurik
   // cryptosystem paper.
@@ -219,11 +231,12 @@ GeneratePaillierKeyPair(Context* ctx, int32_t modulus_length, int32_t s) {
   return std::make_pair(std::move(public_key), std::move(private_key));
 }
 
-// A helper class defining Encrypt and Decrypt for only one of the prime parts
-// of the composite number n. Computing (1+n)^m * g^r mod p^(s+1) where r is in
-// [1, p) for both p and q and then computing CRT yields a result with the same
-// randomness as computing (1+n)^m * random^(n^s) mod n^(s+1) whereas the former
-// is much faster as the modulus length is half the size of n for each step.
+// A helper class defining EncryptWithRand and Decrypt for only one of the prime
+// parts of the composite number n. Computing (1+n)^m * g^r mod p^(s+1) where
+// r is in [1, p) for both p and q with matching parity (r_p ≡ r_q mod 2) and
+// then combining via CRT yields an encryption distributed uniformly over the
+// Jacobi+1 subgroup J_N^+, matching PublicPaillier::Encrypt, while remaining
+// much faster since the modulus length is half the size of n for each step.
 //
 // This class is not thread-safe since Context is not thread-safe.
 // Note that this does *not* take the ownership of Context.
@@ -235,6 +248,7 @@ class PrimeCrypto {
       : ctx_(ctx),
         p_(p),
         p_phi_(p - ctx->One()),
+        half_phi_(p_phi_ / ctx->Two()),
         n_(p * other_prime),
         s_(s),
         powers_(GetPowers(ctx, p, s)),
@@ -251,14 +265,15 @@ class PrimeCrypto {
   PrimeCrypto(const PrimeCrypto&) = delete;
   PrimeCrypto& operator=(const PrimeCrypto&) = delete;
 
-  // Computes (1+n)^m * g^r mod p^(s+1) where r is in [1, p).
-  StatusOr<BigNum> Encrypt(const BigNum& m) const {
-    return EncryptWithRand(m, ctx_->GenerateRandBetween(ctx_->One(), p_));
+  // Samples an exponent uniformly from {r in [1, p) : r ≡ parity_offset (mod
+  // 2)}, where parity_offset is 1 (odd) or 2 (even).
+  BigNum SampleExponent(const BigNum& parity_offset) const {
+    return ctx_->GenerateRandLessThan(half_phi_).Lshift(1) + parity_offset;
   }
 
-  // Encrypts the message similar to other Encrypt method, but uses the input
-  // random value. (The caller has responsibility to ensure the randomness of
-  // the value.)
+  // Encrypts the message using the input random value. Callers must sample
+  // matching-parity exponents across p and q (via SampleExponent) so the CRT
+  // ciphertext lies in J_N^+.
   StatusOr<BigNum> EncryptWithRand(const BigNum& m, const BigNum& r) const {
     BigNum c_p = ComputeByBinomialExpansion(ctx_, precomp_, powers_, m);
     PJC_ASSIGN_OR_RETURN(BigNum g_to_r, fbe_->ModExp(r));
@@ -301,6 +316,7 @@ class PrimeCrypto {
   Context* const ctx_;
   const BigNum p_;
   const BigNum p_phi_;
+  const BigNum half_phi_;
   const BigNum n_;
   const int s_;
   const std::vector<BigNum> powers_;
@@ -327,22 +343,11 @@ class PrimeCryptoWithRand {
   PrimeCryptoWithRand(const PrimeCryptoWithRand&) = delete;
   PrimeCryptoWithRand& operator=(const PrimeCryptoWithRand&) = delete;
 
-  // Encrypts the message and returns the result the same way as in PrimeCrypto.
-  StatusOr<BigNum> Encrypt(const BigNum& m) const {
-    return prime_crypto_->Encrypt(m);
-  }
-
-  // Encrypts the message with the input random value the same way as in
-  // PrimeCrypto.
-  StatusOr<BigNum> EncryptWithRand(const BigNum& m, const BigNum& r) const {
-    return prime_crypto_->EncryptWithRand(m, r);
-  }
-
-  // Encrypts the message the same way as in PrimeCrypto, and returns the
-  // random used.
-  StatusOr<PaillierEncAndRand> EncryptAndGetRand(const BigNum& m) const {
-    BigNum r = ctx_->GenerateRandBetween(ctx_->One(), prime_crypto_->p_);
-    PJC_ASSIGN_OR_RETURN(BigNum ct, EncryptWithRand(m, r));
+  // Encrypts the message with the input random exponent r in [1, p) and
+  // returns the ciphertext and g_p^r mod p^(s+1).
+  StatusOr<PaillierEncAndRand> EncryptAndGetRand(const BigNum& m,
+                                                 const BigNum& r) const {
+    PJC_ASSIGN_OR_RETURN(BigNum ct, prime_crypto_->EncryptWithRand(m, r));
     PJC_ASSIGN_OR_RETURN(BigNum exp_for_report_to_r,
                          exp_for_report_->ModExp(r));
     return {{std::move(ct), std::move(exp_for_report_to_r)}};
@@ -429,7 +434,12 @@ StatusOr<BigNum> PublicPaillier::EncryptWithRand(const BigNum& m,
 
 StatusOr<PaillierEncAndRand> PublicPaillier::EncryptAndGetRand(
     const BigNum& m) const {
-  BigNum r = ctx_->RelativelyPrimeRandomLessThan(n_);
+  // Sample r uniformly in the Jacobi +1 subgroup J_N^+ (for safe primes
+  // p, q ≡ 3 mod 4, ±x^2 mod n partitions J_N^+ uniformly for x in Z_n^*).
+  BigNum x = ctx_->RelativelyPrimeRandomLessThan(n_);
+  BigNum x_sq = x.ModSqr(n_);
+  BigNum r =
+      ctx_->GenerateRandLessThan(ctx_->Two()).IsZero() ? x_sq : (n_ - x_sq);
   PJC_ASSIGN_OR_RETURN(BigNum c, EncryptWithRand(m, r));
   return {{std::move(c), std::move(r)}};
 }
@@ -439,8 +449,10 @@ PrivatePaillier::~PrivatePaillier() = default;
 PrivatePaillier::PrivatePaillier(Context* ctx, const BigNum& p, const BigNum& q,
                                  int s)
     : ctx_(ctx),
-      n_to_s_((p * q).Exp(ctx_->CreateBigNum(s))),
-      n_to_s_plus_one_(n_to_s_ * p * q),
+      n_(p * q),
+      s_(s),
+      n_to_s_(n_.Exp(ctx_->CreateBigNum(s))),
+      n_to_s_plus_one_(n_to_s_ * n_),
       p_crypto_(new PrimeCrypto(ctx, p, q, s)),
       q_crypto_(new PrimeCrypto(ctx, q, p, s)),
       two_mod_crt_encrypt_(new TwoModulusCrt(p_crypto_->GetPToExp(s + 1),
@@ -463,8 +475,12 @@ StatusOr<BigNum> PrivatePaillier::Encrypt(const BigNum& m) const {
     return InvalidArgumentError(
         "PrivatePaillier::Encrypt() - Message not smaller than n^s.");
   }
-  PJC_ASSIGN_OR_RETURN(BigNum p_ct, p_crypto_->Encrypt(m));
-  PJC_ASSIGN_OR_RETURN(BigNum q_ct, q_crypto_->Encrypt(m));
+  const BigNum parity_offset =
+      ctx_->GenerateRandLessThan(ctx_->Two()) + ctx_->One();
+  const BigNum r_p = p_crypto_->SampleExponent(parity_offset);
+  const BigNum r_q = q_crypto_->SampleExponent(parity_offset);
+  PJC_ASSIGN_OR_RETURN(BigNum p_ct, p_crypto_->EncryptWithRand(m, r_p));
+  PJC_ASSIGN_OR_RETURN(BigNum q_ct, q_crypto_->EncryptWithRand(m, r_q));
   return two_mod_crt_encrypt_->Compute(p_ct, q_ct);
 }
 
@@ -479,6 +495,11 @@ StatusOr<BigNum> PrivatePaillier::Decrypt(const BigNum& c) const {
   if (c >= n_to_s_plus_one_) {
     return InvalidArgumentError(
         "PrivatePaillier::Decrypt() - Ciphertext not smaller than n^(s+1).");
+  }
+  if (!c.Gcd(n_).IsOne()) {
+    return InvalidArgumentError(
+        "PrivatePaillier::Decrypt() - Ciphertext is not relatively prime to "
+        "n.");
   }
   return two_mod_crt_decrypt_->Compute(p_crypto_->Decrypt(c),
                                        q_crypto_->Decrypt(c));
@@ -513,10 +534,16 @@ StatusOr<PaillierEncAndRand> PrivatePaillierWithRand::EncryptAndGetRand(
         "PrivatePaillier::Encrypt() - Message not smaller than n^s.");
   }
 
+  const BigNum parity_offset =
+      ctx_->GenerateRandLessThan(ctx_->Two()) + ctx_->One();
+  const BigNum r_p =
+      private_paillier_->p_crypto_->SampleExponent(parity_offset);
+  const BigNum r_q =
+      private_paillier_->q_crypto_->SampleExponent(parity_offset);
   PJC_ASSIGN_OR_RETURN(const PaillierEncAndRand enc_p,
-                       p_crypto_->EncryptAndGetRand(m));
+                       p_crypto_->EncryptAndGetRand(m, r_p));
   PJC_ASSIGN_OR_RETURN(const PaillierEncAndRand enc_q,
-                       q_crypto_->EncryptAndGetRand(m));
+                       q_crypto_->EncryptAndGetRand(m, r_q));
 
   BigNum c = private_paillier_->two_mod_crt_encrypt_->Compute(enc_p.ciphertext,
                                                               enc_q.ciphertext);

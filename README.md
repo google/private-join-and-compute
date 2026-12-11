@@ -131,6 +131,16 @@ careful analysis of whether any party has an incentive to lie about their
 inputs. This risk can also be mitigated by external enforcement such as code
 audits.
 
+### Duplicate Identifiers
+
+The protocol assumes each party holds a set of distinct identifiers (as enforced
+by the CSV loaders in `data_util.cc`). Callers invoking the C++ protocol classes
+directly must deduplicate or pre-aggregate duplicate identifiers beforehand
+(`PrivateIntersectionSumProtocolClientImpl` rejects duplicate client identifiers
+with `InvalidArgument`): deterministic commutative encryption maps identical
+identifiers to identical ciphertexts, which would reveal duplicate
+multiplicities to the counterparty and distort the output cardinality and sum.
+
 ### Leakage from Intersection-Sum with Cardinality.
 
 While the Private Join and Compute functionality is supposed to reveal only the

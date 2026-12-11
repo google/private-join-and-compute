@@ -16,12 +16,14 @@
 #include "private_join_and_compute/crypto/pedersen_over_zn.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
 #include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/proto/big_num.pb.h"
 #include "private_join_and_compute/crypto/proto/pedersen.pb.h"
@@ -29,6 +31,26 @@
 #include "private_join_and_compute/util/status.inc"
 
 namespace private_join_and_compute {
+
+namespace {
+
+// Returns true if 0 < value < n and gcd(value, n) == 1.
+bool IsInZnStar(Context* ctx, const BigNum& value, const BigNum& n) {
+  return value > ctx->Zero() && value < n && value.Gcd(n) == ctx->One();
+}
+
+// Appends an unambiguous encoding of `value` to `bytes` for use in a
+// Fiat-Shamir transcript: an explicit sign byte, the decimal byte length of the
+// magnitude, a ':' separator, and the big-endian magnitude.
+void AppendToTranscript(const BigNum& value, std::string& bytes) {
+  const bool is_non_negative = value.IsNonNegative();
+  const std::string magnitude =
+      is_non_negative ? value.ToBytes() : value.Neg().ToBytes();
+  absl::StrAppend(&bytes, is_non_negative ? "+" : "-", magnitude.size(), ":",
+                  magnitude);
+}
+
+}  // namespace
 
 PedersenOverZn::PedersenOverZn(
     Context* ctx, std::vector<BigNum> gs, const BigNum& h, const BigNum& n,
@@ -43,6 +65,22 @@ PedersenOverZn::PedersenOverZn(
 StatusOr<std::unique_ptr<PedersenOverZn>> PedersenOverZn::Create(
     Context* ctx, std::vector<BigNum> gs, const BigNum& h, const BigNum& n,
     size_t num_simultaneous_exponentiations) {
+  if (n <= ctx->One()) {
+    return InvalidArgumentError("PedersenOverZn::Create: n must be > 1.");
+  }
+  for (const BigNum& g : gs) {
+    if (!IsInZnStar(ctx, g, n)) {
+      return InvalidArgumentError(
+          "PedersenOverZn::Create: g must be in (0, n) and relatively prime "
+          "to n.");
+    }
+  }
+  if (!IsInZnStar(ctx, h, n)) {
+    return InvalidArgumentError(
+        "PedersenOverZn::Create: h must be in (0, n) and relatively prime to "
+        "n.");
+  }
+
   // The set of bases is gs_, with h_ appended at the end.
   std::vector<private_join_and_compute::BigNum> bases = gs;
   bases.push_back(h);
@@ -52,11 +90,11 @@ StatusOr<std::unique_ptr<PedersenOverZn>> PedersenOverZn::Create(
   int adjusted_num_simultaneous_exponentiations =
       std::min(bases.size(), num_simultaneous_exponentiations);
 
-  auto simultaneous_fixed_bases_exp =
-      SimultaneousFixedBasesExp<ZnElement, ZnContext>::Create(
+  PJC_ASSIGN_OR_RETURN(
+      auto simultaneous_fixed_bases_exp,
+      (SimultaneousFixedBasesExp<ZnElement, ZnContext>::Create(
           bases, ctx->One(), adjusted_num_simultaneous_exponentiations,
-          std::move(zn_context))
-          .value();
+          std::move(zn_context))));
 
   return absl::WrapUnique(new PedersenOverZn(
       ctx, std::move(gs), h, n, std::move(simultaneous_fixed_bases_exp)));
@@ -144,6 +182,11 @@ StatusOr<bool> PedersenOverZn::Verify(
     return InvalidArgumentError(
         "PedersenOverZn::Verify(): randomness in the opening is negative.");
   }
+  if (!IsInZnStar(ctx_, commitment, n_)) {
+    return InvalidArgumentError(
+        "PedersenOverZn::Verify(): commitment must be in (0, n) and relatively "
+        "prime to n.");
+  }
 
   std::vector<BigNum> exponents = messages;
   // Add dummy 0s if fewer messages were provided.
@@ -179,15 +222,19 @@ PedersenOverZn::Parameters PedersenOverZn::GenerateParameters(Context* ctx,
   return {std::move(gs), std::move(h), n, std::move(rs)};
 }
 
-std::vector<uint8_t> PedersenOverZn::GetGenProofChallenge(
+StatusOr<std::vector<uint8_t>> PedersenOverZn::GetGenProofChallenge(
     Context* ctx, const BigNum& g, const BigNum& h, const BigNum& n,
-    const std::vector<std::unique_ptr<BigNum>>& dummy_gs, int num_repetitions) {
+    absl::Span<const std::unique_ptr<BigNum>> dummy_gs, int num_repetitions) {
   std::string bytes;
-  bytes.append(g.ToBytes());
-  bytes.append(h.ToBytes());
-  bytes.append(n.ToBytes());
-  for (auto& dummy_g : dummy_gs) {
-    bytes.append(dummy_g->ToBytes());
+  AppendToTranscript(g, bytes);
+  AppendToTranscript(h, bytes);
+  AppendToTranscript(n, bytes);
+  for (const std::unique_ptr<BigNum>& dummy_g : dummy_gs) {
+    if (dummy_g == nullptr) {
+      return InvalidArgumentError(
+          "PedersenOverZn::GetGenProofChallenge: dummy_g must not be null.");
+    }
+    AppendToTranscript(*dummy_g, bytes);
   }
 
   // Generates a single combined challenge, and then derive the individual
@@ -248,8 +295,9 @@ PedersenOverZn::ProveParametersCorrectlyGenerated(
   }
 
   // Generate boolean challenges for each repetition of the sigma protocol
-  std::vector<uint8_t> challenges =
-      GetGenProofChallenge(ctx, g, h, n, dummy_gs, num_repetitions);
+  PJC_ASSIGN_OR_RETURN(
+      std::vector<uint8_t> challenges,
+      GetGenProofChallenge(ctx, g, h, n, dummy_gs, num_repetitions));
 
   // Generate responses for each proof repetition. If the challenge for the
   // repetition was "1", the response is dummy_r + r, otherwise, it is simply
@@ -288,16 +336,42 @@ Status PedersenOverZn::VerifyParamsProof(
         "PedersenOverZn::VerifyParamsProof :: proof is not valid: number of "
         "responses is different from number of repetitions specified.");
   }
-  if (h.Gcd(n) != ctx->One()) {
+  if (n <= ctx->One()) {
     return InvalidArgumentError(
-        "PedersenOverZn::VerifyParamsProof :: parameters are not valid, h is "
-        "not "
-        "relatively prime to n.");
+        "PedersenOverZn::VerifyParamsProof :: parameters are not valid, n must "
+        "be > 1.");
+  }
+  if (!IsInZnStar(ctx, h, n)) {
+    return InvalidArgumentError(
+        "PedersenOverZn::VerifyParamsProof :: parameters are not valid, h must "
+        "be in (0, n) and relatively prime to n.");
+  }
+  if (!IsInZnStar(ctx, g, n)) {
+    return InvalidArgumentError(
+        "PedersenOverZn::VerifyParamsProof :: parameters are not valid, g must "
+        "be in (0, n) and relatively prime to n.");
+  }
+  for (int i = 0; i < proof.num_repetitions; i++) {
+    if (proof.dummy_gs[i] == nullptr ||
+        !IsInZnStar(ctx, *proof.dummy_gs[i], n)) {
+      return InvalidArgumentError(absl::StrCat(
+          "PedersenOverZn::VerifyParamsProof :: proof is not valid: dummy_g at "
+          "index ",
+          i, " must be in (0, n) and relatively prime to n."));
+    }
+    if (proof.responses[i] == nullptr || !proof.responses[i]->IsNonNegative()) {
+      return InvalidArgumentError(absl::StrCat(
+          "PedersenOverZn::VerifyParamsProof :: proof is not valid: response "
+          "at index ",
+          i, " must be non-negative."));
+    }
   }
 
   // reconstruct the challenges
-  std::vector<uint8_t> challenges = PedersenOverZn::GetGenProofChallenge(
-      ctx, g, h, n, proof.dummy_gs, proof.num_repetitions);
+  PJC_ASSIGN_OR_RETURN(
+      std::vector<uint8_t> challenges,
+      PedersenOverZn::GetGenProofChallenge(ctx, g, h, n, proof.dummy_gs,
+                                           proof.num_repetitions));
 
   // checks each response to make sure it is valid for the challenge.
   for (int i = 0; i < proof.num_repetitions; i++) {
@@ -320,10 +394,10 @@ BigNum PedersenOverZn::GetTrustedGenProofChallenge(
     Context* ctx, const BigNum& g, const BigNum& h, const BigNum& n,
     const BigNum& dummy_g, int challenge_length) {
   std::string bytes;
-  bytes.append(g.ToBytes());
-  bytes.append(h.ToBytes());
-  bytes.append(n.ToBytes());
-  bytes.append(dummy_g.ToBytes());
+  AppendToTranscript(g, bytes);
+  AppendToTranscript(h, bytes);
+  AppendToTranscript(n, bytes);
+  AppendToTranscript(dummy_g, bytes);
   BigNum challenge =
       ctx->RandomOracleSha512(bytes, ctx->One().Lshift(challenge_length));
   return challenge;
@@ -375,11 +449,30 @@ Status PedersenOverZn::VerifyParamsProofForTrustedModulus(
         "valid: "
         "challenge length must be positive.");
   }
-  if (h.Gcd(n) != ctx->One()) {
+  if (n <= ctx->One()) {
     return InvalidArgumentError(
         "PedersenOverZn::VerifyParamsProofForTrustedModulus :: parameters are "
-        "not "
-        "valid, h is not relatively prime to n.");
+        "not valid, n must be > 1.");
+  }
+  if (!IsInZnStar(ctx, h, n)) {
+    return InvalidArgumentError(
+        "PedersenOverZn::VerifyParamsProofForTrustedModulus :: parameters are "
+        "not valid, h must be in (0, n) and relatively prime to n.");
+  }
+  if (!IsInZnStar(ctx, g, n)) {
+    return InvalidArgumentError(
+        "PedersenOverZn::VerifyParamsProofForTrustedModulus :: parameters are "
+        "not valid, g must be in (0, n) and relatively prime to n.");
+  }
+  if (!IsInZnStar(ctx, proof.dummy_g, n)) {
+    return InvalidArgumentError(
+        "PedersenOverZn::VerifyParamsProofForTrustedModulus :: proof is not "
+        "valid: dummy_g must be in (0, n) and relatively prime to n.");
+  }
+  if (!proof.response.IsNonNegative()) {
+    return InvalidArgumentError(
+        "PedersenOverZn::VerifyParamsProofForTrustedModulus :: proof is not "
+        "valid: response must be non-negative.");
   }
 
   BigNum challenge = PedersenOverZn::GetTrustedGenProofChallenge(
@@ -408,9 +501,9 @@ proto::PedersenParameters PedersenOverZn::ParametersToProto(
 StatusOr<PedersenOverZn::Parameters> PedersenOverZn::ParseParametersProto(
     Context* ctx, const proto::PedersenParameters& parameters_proto) {
   BigNum n = ctx->CreateBigNum(parameters_proto.n());
-  if (n <= ctx->Zero()) {
+  if (n <= ctx->One()) {
     return absl::InvalidArgumentError(
-        "PedersenOverZn::FromProto: n must be positive.");
+        "PedersenOverZn::FromProto: n must be > 1.");
   }
   std::vector<BigNum> gs = ::private_join_and_compute::ParseBigNumVectorProto(
       ctx, parameters_proto.gs());
