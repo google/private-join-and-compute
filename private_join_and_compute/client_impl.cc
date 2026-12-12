@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "absl/memory/memory.h"
+#include "private_join_and_compute/crypto/openssl.inc"
 
 namespace private_join_and_compute {
 
@@ -58,7 +58,7 @@ PrivateIntersectionSumProtocolClientImpl::ReEncryptSet(
   if (ec_cipher_ == nullptr) {
     StatusOr<std::unique_ptr<ECCommutativeCipher>> ec_cipher =
         ECCommutativeCipher::CreateWithNewKey(
-            NID_X9_62_prime256v1, ECCommutativeCipher::HashType::SHA256);
+            NID_secp384r1, ECCommutativeCipher::HashType::SSWU_RO);
     if (!ec_cipher.ok()) {
       return ec_cipher.status();
     }

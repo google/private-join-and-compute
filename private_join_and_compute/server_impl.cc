@@ -24,6 +24,7 @@
 
 #include "absl/memory/memory.h"
 #include "private_join_and_compute/crypto/ec_commutative_cipher.h"
+#include "private_join_and_compute/crypto/openssl.inc"
 #include "private_join_and_compute/crypto/paillier.h"
 #include "private_join_and_compute/util/status.inc"
 
@@ -39,7 +40,7 @@ PrivateIntersectionSumProtocolServerImpl::EncryptSet() {
   }
   StatusOr<std::unique_ptr<ECCommutativeCipher>> ec_cipher =
       ECCommutativeCipher::CreateWithNewKey(
-          NID_X9_62_prime256v1, ECCommutativeCipher::HashType::SHA256);
+          NID_secp384r1, ECCommutativeCipher::HashType::SSWU_RO);
   if (!ec_cipher.ok()) {
     return ec_cipher.status();
   }
