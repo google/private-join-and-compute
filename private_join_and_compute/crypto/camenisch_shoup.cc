@@ -113,8 +113,8 @@ BigNum ComputeByBinomialExpansion(Context* ctx,
 
 StatusOr<CamenischShoupCiphertext> CommonEncryptWithRand(
     Context* ctx, absl::Span<const BigNum> ms, const BigNum& r, const BigNum& n,
-    const BigNum& n_to_s, const std::vector<BigNum>& precomp,
-    const std::vector<BigNum>& powers, const FixedBaseExp* g_fbe,
+    const BigNum& n_to_s, absl::Span<const BigNum> precomp,
+    absl::Span<const BigNum> powers, const FixedBaseExp* g_fbe,
     absl::Span<const std::unique_ptr<FixedBaseExp>> ys_fbe,
     const BigNum& modulus) {
   if (ms.size() > ys_fbe.size()) {
@@ -170,10 +170,10 @@ StatusOr<CamenischShoupCiphertextWithRand> CommonEncryptAndGetRand(
 }
 
 StatusOr<CamenischShoupCiphertext> CommonEncrypt(
-    Context* ctx, const std::vector<BigNum>& ms, const BigNum& n,
+    Context* ctx, absl::Span<const BigNum> ms, const BigNum& n,
     const BigNum& n_to_s, const std::vector<BigNum>& precomp,
     const std::vector<BigNum>& powers, const FixedBaseExp* g_fbe,
-    const std::vector<std::unique_ptr<FixedBaseExp>>& ys_fbe,
+    absl::Span<const std::unique_ptr<FixedBaseExp>> ys_fbe,
     const BigNum& modulus) {
   PJC_ASSIGN_OR_RETURN(auto encryption_and_randomness,
                        CommonEncryptAndGetRand(ctx, ms, n, n_to_s, precomp,
@@ -380,7 +380,7 @@ PublicCamenischShoup::EncryptAndGetRand(absl::Span<const BigNum> ms) {
 }
 
 StatusOr<CamenischShoupCiphertext> PublicCamenischShoup::EncryptWithRand(
-    const std::vector<BigNum>& ms, const BigNum& r) {
+    absl::Span<const BigNum> ms, const BigNum& r) {
   return CommonEncryptWithRand(ctx_, ms, r, n_, n_to_s_, encryption_precomp_,
                                powers_of_n_, g_fbe_.get(), ys_fbe_, modulus_);
 }
@@ -462,7 +462,7 @@ StatusOr<CamenischShoupCiphertext> PrivateCamenischShoup::Encrypt(
 }
 
 StatusOr<CamenischShoupCiphertextWithRand>
-PrivateCamenischShoup::EncryptAndGetRand(const std::vector<BigNum>& ms) {
+PrivateCamenischShoup::EncryptAndGetRand(absl::Span<const BigNum> ms) {
   return CommonEncryptAndGetRand(ctx_, ms, n_, n_to_s_, encryption_precomp_,
                                  powers_of_n_, g_fbe_.get(), ys_fbe_, modulus_);
 }

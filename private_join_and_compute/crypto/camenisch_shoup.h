@@ -171,7 +171,7 @@ class PublicCamenischShoup {
   // Returns INVALID_ARGUMENT if the message or randomness is not >= 0, or if
   // |ms| is > |ys_|.
   StatusOr<CamenischShoupCiphertext> EncryptWithRand(
-      const std::vector<BigNum>& ms, const BigNum& r);
+      absl::Span<const BigNum> ms, const BigNum& r);
 
   // Homomorphically adds two ciphertexts mod n^(s+1).
   CamenischShoupCiphertext Add(const CamenischShoupCiphertext& ct1,
@@ -262,7 +262,7 @@ class PrivateCamenischShoup {
   // Encrypts a message as in Encrypt, and also returns the randomness used for
   // encryption.
   StatusOr<CamenischShoupCiphertextWithRand> EncryptAndGetRand(
-      const std::vector<BigNum>& ms);
+      absl::Span<const BigNum> ms);
 
   // Encrypts a message as (u = g^r mod n^2, v = y^r * (1+n)^m mod n^2), using
   // the randomness supplied. If |ms| < |ys_|, the remaining messages are
