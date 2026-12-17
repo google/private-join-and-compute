@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -35,6 +36,10 @@
 #include "absl/types/span.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/util/status.inc"
+
+// SAFETY: Legacy opt-out; safety not guaranteed. See
+// go/safe-buffers-legacy-opt-out.
+ABSL_UNSAFE_BUFFERS_BEGIN
 
 namespace private_join_and_compute {
 namespace {
@@ -382,3 +387,5 @@ ReadClientDatasetFromFile(absl::string_view client_data_filename,
 }
 
 }  // namespace private_join_and_compute
+
+ABSL_UNSAFE_BUFFERS_END
