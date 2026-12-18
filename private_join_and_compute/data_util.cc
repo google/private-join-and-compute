@@ -111,12 +111,11 @@ void SplitCSVLineWithDelimiter(char* line, char delimiter,
   }
 }
 
-void SplitCSVLineWithDelimiterForStrings(const std::string& line,
-                                         char delimiter,
+void SplitCSVLineWithDelimiterForStrings(absl::string_view line, char delimiter,
                                          std::vector<std::string>* cols) {
   // Unfortunately, the interface requires char* instead of const char*
   // which requires copying the string.
-  std::string cline = line;
+  std::string cline(line);
   std::vector<char*> v;
   SplitCSVLineWithDelimiter(cline.data(), delimiter, &v);
   for (char* str : v) {
