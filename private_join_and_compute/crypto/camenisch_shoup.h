@@ -257,7 +257,7 @@ class PrivateCamenischShoup {
   // < |ys_|, the remaining messages are implicitly 0.
   //
   // Returns INVALID_ARGUMENT if some message is not >= 0, or if |ms| > |ys_|.
-  StatusOr<CamenischShoupCiphertext> Encrypt(const std::vector<BigNum>& ms);
+  StatusOr<CamenischShoupCiphertext> Encrypt(absl::Span<const BigNum> ms);
 
   // Encrypts a message as in Encrypt, and also returns the randomness used for
   // encryption.

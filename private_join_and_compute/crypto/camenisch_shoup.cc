@@ -149,8 +149,8 @@ StatusOr<CamenischShoupCiphertext> CommonEncryptWithRand(
 
 StatusOr<CamenischShoupCiphertextWithRand> CommonEncryptAndGetRand(
     Context* ctx, absl::Span<const BigNum> ms, const BigNum& n,
-    const BigNum& n_to_s, const std::vector<BigNum>& precomp,
-    const std::vector<BigNum>& powers, const FixedBaseExp* g_fbe,
+    const BigNum& n_to_s, absl::Span<const BigNum> precomp,
+    absl::Span<const BigNum> powers, const FixedBaseExp* g_fbe,
     absl::Span<const std::unique_ptr<FixedBaseExp>> ys_fbe,
     const BigNum& modulus) {
   for (const BigNum& m : ms) {
@@ -456,7 +456,7 @@ PrivateCamenischShoup::FromProto(
 }
 
 StatusOr<CamenischShoupCiphertext> PrivateCamenischShoup::Encrypt(
-    const std::vector<BigNum>& ms) {
+    absl::Span<const BigNum> ms) {
   return CommonEncrypt(ctx_, ms, n_, n_to_s_, encryption_precomp_, powers_of_n_,
                        g_fbe_.get(), ys_fbe_, modulus_);
 }
