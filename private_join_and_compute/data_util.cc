@@ -132,7 +132,7 @@ std::string EscapeForCsv(absl::string_view input) {
 
 }  // namespace
 
-std::vector<std::string> SplitCsvLine(const std::string& line) {
+std::vector<std::string> SplitCsvLine(absl::string_view line) {
   std::vector<std::string> cols;
   SplitCSVLineWithDelimiterForStrings(line, ',', &cols);
   return cols;
