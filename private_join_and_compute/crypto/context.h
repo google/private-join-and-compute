@@ -117,10 +117,11 @@ class Context {
                                     const BigNum& max_value);
 
   // Evaluates a PRF keyed by 'key' on the given data. The returned value is
-  // less than max_value.
+  // in [0, max_value).
   //
-  // The maximum supported output length is 512. Causes a check failure if the
-  // bit length of max_value is > 512.
+  // For max_value with bit length <= 512, evaluates a single HMAC-SHA512 block
+  // with rejection sampling. For bit lengths > 512, deterministically expands
+  // output across counter-prefixed HMAC-SHA512 blocks with rejection sampling.
   //
   // Security:
   //  The security of this function is given by the length of the key. The key

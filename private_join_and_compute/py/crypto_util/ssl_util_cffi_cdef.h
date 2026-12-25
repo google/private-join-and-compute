@@ -105,6 +105,12 @@ int EC_POINT_cmp(const EC_GROUP* group, const EC_POINT* a, const EC_POINT* b,
 int EC_POINT_set_affine_coordinates_GFp(const EC_GROUP* group, EC_POINT* p,
                                         const BIGNUM* x, const BIGNUM* y,
                                         BN_CTX* ctx);
+int EC_hash_to_curve_p256_xmd_sha256_sswu(const EC_GROUP* group, EC_POINT* out,
+                                          const uint8_t* dst, size_t dst_len,
+                                          const uint8_t* msg, size_t msg_len);
+int EC_hash_to_curve_p384_xmd_sha384_sswu(const EC_GROUP* group, EC_POINT* out,
+                                          const uint8_t* dst, size_t dst_len,
+                                          const uint8_t* msg, size_t msg_len);
 
 int PEM_write_PUBKEY(FILE* fp, EVP_PKEY* x);
 int PEM_write_PrivateKey(FILE* fp, EVP_PKEY* x, const void* enc,

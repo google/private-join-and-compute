@@ -48,7 +48,8 @@ class ECPointUtil {
 
   // Hashes the given string to the curve.
   //
-  // Suggested default hash_type is ECCommutativeCipher::HashType::Sha256.
+  // Suggested default is ECCommutativeCipher::HashType::SSWU_RO with curve
+  // NID_secp384r1.
   StatusOr<std::string> HashToCurve(absl::string_view input,
                                     ECCommutativeCipher::HashType hash_type);
 

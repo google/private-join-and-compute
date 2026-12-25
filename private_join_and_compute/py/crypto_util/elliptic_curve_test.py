@@ -58,6 +58,80 @@ class EllipticCurveTest(unittest.TestCase):
     x, y = ec_key.elliptic_curve.HashToCurve(t)
     ECPoint.FromPoint(ec_key.elliptic_curve.group, x, y).CheckValidity()
 
+  def testSupportedCurveSecp521r1(self):
+    self.assertEqual(SupportedCurve.SECP521R1.id, 716)
+    ec_key = ECKey(SupportedCurve.SECP521R1, hash_type=HashType.SHA512)
+    ec_point = ec_key.elliptic_curve.GetPointByHashingToCurve(b'p521_input')
+    ec_point.CheckValidity()
+    self.assertEqual(
+        ec_point, ec_point * ec_key.priv_key_bn * ec_key.decrypt_key_bignum
+    )
+
+  def testHashToCurveSswuRoSecp384r1(self):
+    ec_key = ECKey(SupportedCurve.SECP384R1, hash_type=HashType.SSWU_RO)
+    point1 = ec_key.elliptic_curve.GetPointByHashingToCurve(b'input1')
+    point1_repeat = ec_key.elliptic_curve.GetPointByHashingToCurve(b'input1')
+    point2 = ec_key.elliptic_curve.GetPointByHashingToCurve(b'input2')
+    empty_point = ec_key.elliptic_curve.GetPointByHashingToCurve(b'')
+    other_dst_point = ec_key.elliptic_curve.HashToCurveSswuRo(
+        b'input1', dst=b'OtherDst'
+    )
+
+    point1.CheckValidity()
+    empty_point.CheckValidity()
+    self.assertEqual(point1, point1_repeat)
+    self.assertNotEqual(point1, point2)
+    self.assertNotEqual(point1, other_dst_point)
+    self.assertEqual(
+        point1, point1 * ec_key.priv_key_bn * ec_key.decrypt_key_bignum
+    )
+
+  def testSswuRoRejectsUnsupportedCurves(self):
+    for curve_id in (713, SupportedCurve.SECP521R1):
+      with self.assertRaisesRegex(ValueError, 'SSWU_RO'):
+        ECKey(curve_id, hash_type=HashType.SSWU_RO)
+
+  def testSswuRoRejectsStandaloneHashAndTryAndIncrement(self):
+    with self.assertRaisesRegex(ValueError, 'SSWU_RO'):
+      HashType.SSWU_RO.hash(b'input')
+    with self.assertRaisesRegex(ValueError, 'RandomOracle'):
+      ssl_util.RandomOracle(b'input', 1000, hash_type=HashType.SSWU_RO)
+    ec_key = ECKey(SupportedCurve.SECP384R1, hash_type=HashType.SSWU_RO)
+    with self.assertRaisesRegex(ValueError, 'HashToCurveSswuRo'):
+      ec_key.elliptic_curve.HashToCurve(b'input')
+
+  def testSswuRoRaisesValueErrorWhenHashReturnsZeroWithoutAssert(self):
+    ec_key = ECKey(SupportedCurve.SECP384R1, hash_type=HashType.SSWU_RO)
+    with mock.patch.object(
+        ssl_util.ssl,
+        'EC_hash_to_curve_p384_xmd_sha384_sswu',
+        return_value=0,
+        autospec=True,
+    ):
+      with self.assertRaisesRegex(ValueError, 'HashToCurveSswuRo failed'):
+        ec_key.elliptic_curve.HashToCurveSswuRo(b'input')
+
+    p256_key = ECKey(SupportedCurve.SECP256R1, hash_type=HashType.SSWU_RO)
+    with mock.patch.object(
+        ssl_util.ssl,
+        'EC_hash_to_curve_p256_xmd_sha256_sswu',
+        return_value=0,
+        autospec=True,
+    ):
+      with self.assertRaisesRegex(ValueError, 'HashToCurveSswuRo failed'):
+        p256_key.elliptic_curve.HashToCurveSswuRo(b'input')
+
+  def testSswuRoRejectsNeutralElementResult(self):
+    ec_key = ECKey(SupportedCurve.SECP384R1, hash_type=HashType.SSWU_RO)
+    with mock.patch.object(
+        ssl_util.ssl,
+        'EC_hash_to_curve_p384_xmd_sha384_sswu',
+        return_value=1,
+        autospec=True,
+    ):
+      with self.assertRaisesRegex(ValueError, 'neutral element'):
+        ec_key.elliptic_curve.HashToCurveSswuRo(b'input')
+
   def testEcPointsMultiplicationWithAddition(self):
     ec_key = ECKey(TEST_CURVE_ID)
     ec_point = ec_key.elliptic_curve.GetPointByHashingToCurve(10)

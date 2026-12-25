@@ -42,10 +42,12 @@ class ECGroup {
 
   // Constructs a new ECGroup object for the given named curve id.
   // See openssl header obj_mac.h for the available built-in curves.
-  // Use a well-known prime curve such as NID_X9_62_prime256v1 recommended by
-  // NIST. Returns INTERNAL error code if there is a failure in crypto
-  // operations. Security: this function is secure only for prime order curves.
-  // (All supported curves in BoringSSL have prime order.)
+  // Use a well-known prime curve such as NID_secp384r1 (715) or
+  // NID_secp521r1 (716) recommended by NIST.
+  // Returns INVALID_ARGUMENT if curve_id is invalid or has a prime order
+  // shorter than 224 bits, or INTERNAL error code if there is a failure in
+  // crypto operations. Security: this function is secure only for prime order
+  // curves. (All supported curves in BoringSSL have prime order.)
   static absl::StatusOr<ECGroup> Create(int curve_id, Context* context);
 
   // Clones the ECGroup object.
@@ -135,12 +137,24 @@ class ECGroup {
   // Returns the curve id.
   int GetCurveId() const { return EC_GROUP_get_curve_name(group_.get()); }
 
+  // Returns true if curve_id has an order bit-length of at most 256 bits
+  // (such as NID_secp224r1 or NID_X9_62_prime256v1) or is unsupported.
+  // New code should prefer NID_secp384r1 (715) or NID_secp521r1 (716).
+  static bool IsWeakCurve(int curve_id);
+
   // Creates an ECPoint which is the identity.
   absl::StatusOr<ECPoint> GetPointAtInfinity() const;
 
  private:
+  friend class ECGroupTestPeer;
+
   ECGroup(Context* context, ECGroupPtr group, BigNum order, BigNum cofactor,
           CurveParams curve_params, BigNum p_minus_one_over_two);
+
+  static absl::StatusOr<ECGroup> CreateFromGroup(ECGroupPtr group, int curve_id,
+                                                 Context* context);
+
+  static absl::Status ValidateCurveOrderBitLength(int order_bit_length);
 
   // Returns true if q is a quadratic residue modulo curve_params_.p_.
   bool IsSquare(const BigNum& q) const;

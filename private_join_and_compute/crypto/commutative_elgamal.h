@@ -34,26 +34,26 @@
 // This class is NOT thread-safe.
 //
 // Example: To generate a with new public/private ElGamal key pair for the named
-// curve NID_X9_62_prime256v1. The key can be securely stored and reused.
+// curve NID_secp384r1. The key can be securely stored and reused.
 //    #include <openssl/obj_mac.h>
 //    std::unique_ptr<CommutativeElGamal> elgamal =
-//       CommutativeElGamal::CreateWithNewKeyPair(NID_X9_62_prime256v1).value();
+//       CommutativeElGamal::CreateWithNewKeyPair(NID_secp384r1).value();
 //    StatusOr<stringpair> public_key_bytes = elgamal->GetPublicKeyBytes();
 //    StatusOr<string> private_key_bytes = elgamal->GetPrivateKeyBytes();
 //
 //  Example: To generate a cipher with an existing public/private key pair for
-//  the named curve NID_X9_62_prime256v1.
+//  the named curve NID_secp384r1.
 //    #include <openssl/obj_mac.h>
 //    StatusOr<std::unique_ptr<CommutativeElGamal>> elgamal =
-//        CommutativeElGamal::CreateFromPublicAndPrivateKeys(NID_X9_62_prime256v1,
+//        CommutativeElGamal::CreateFromPublicAndPrivateKeys(NID_secp384r1,
 //        public_key_bytes, private_key_bytes);
 //
 //  Example: To generate a cipher with an existing public key _only_ for
-//  the named curve NID_X9_62_prime256v1. The resulting object can only encrypt,
+//  the named curve NID_secp384r1. The resulting object can only encrypt,
 //  not decrypt.
 //    #include <openssl/obj_mac.h>
 //    StatusOr<std::unique_ptr<CommutativeElGamal>> elgamal =
-//        CommutativeElGamal::CreateFromPublicKey(NID_X9_62_prime256v1,
+//        CommutativeElGamal::CreateFromPublicKey(NID_secp384r1,
 //        public_key_bytes);
 //
 // Example: To encrypt a message using a std::unique_ptr<ECCommutativeCipher>
@@ -62,9 +62,10 @@
 //    #include <openssl/obj_mac.h>
 //    Context context;
 //    EcPointUtil ec_point_util =
-//        ECPointUtil::Create(NID_X9_62_prime256v1).value();
+//        ECPointUtil::Create(NID_secp384r1).value();
 //    string point =
-//        ec_point_util->HashToCurve("secret").value();
+//        ec_point_util->HashToCurve(
+//            "secret", ECCommutativeCipher::HashType::SSWU_RO).value();
 //    StatusOr<stringpair> encrypted_point = elgamal->Encrypt(point);
 //
 // Example: To decrypt a message that has been encrypted using the same ElGamal

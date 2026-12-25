@@ -29,6 +29,10 @@
 
 namespace private_join_and_compute {
 
+// Domain separation tag used for RFC 9380 SSWU_RO hash-to-curve operations.
+inline constexpr absl::string_view kEcCommutativeCipherDst =
+    "ECCommutativeCipher";
+
 // ECCommutativeCipher class with the property that K1(K2(a)) = K2(K1(a))
 // where K(a) is encryption with the key K. https://eprint.iacr.org/2008/356.pdf
 //
@@ -46,23 +50,23 @@ namespace private_join_and_compute {
 // This class is not thread-safe.
 //
 // Security: The provided bit security is half the number of bits of the
-//  underlying curve. For example, using curve NID_X9_62_prime256v1 gives 128
+//  underlying curve. For example, using curve NID_secp384r1 gives 192
 //  bit security.
 //
 // Example: To generate a cipher with a new private key for the named curve
-//    NID_X9_62_prime256v1. The key can be securely stored and reused.
+//    NID_secp384r1. The key can be securely stored and reused.
 //    #include <openssl/obj_mac.h>
 //    std::unique_ptr<ECCommutativeCipher> cipher =
 //        ECCommutativeCipher::CreateWithNewKey(
-//            NID_X9_62_prime256v1, ECCommutativeCipher::HashType::SSWU_RO);
+//            NID_secp384r1, ECCommutativeCipher::HashType::SSWU_RO);
 //    string key_bytes = cipher->GetPrivateKeyBytes();
 //
 //  Example: To generate a cipher with an existing private key for the named
-//    curve NID_X9_62_prime256v1.
+//    curve NID_secp384r1.
 //    #include <openssl/obj_mac.h>
 //    std::unique_ptr<ECCommutativeCipher> cipher =
 //        ECCommutativeCipher::CreateFromKey(
-//            NID_X9_62_prime256v1, key_bytes,
+//            NID_secp384r1, key_bytes,
 //            ECCommutativeCipher::HashType::SSWU_RO);
 //
 // Example: To encrypt a message using a std::unique_ptr<ECCommutativeCipher>
@@ -109,8 +113,9 @@ class ECCommutativeCipher {
   // Creates an ECCommutativeCipher object with a new random private key.
   // Use this method when the key is created for the first time or it needs to
   // be refreshed.
-  // Returns INVALID_ARGUMENT status instead if the curve_id is not valid
-  // or INTERNAL status when crypto operations are not successful.
+  // Returns INVALID_ARGUMENT status instead if the curve_id is not valid or
+  // hash_type is not supported for the given curve, or INTERNAL status when
+  // crypto operations are not successful.
   static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>> CreateWithNewKey(
       int curve_id, HashType hash_type);
 
@@ -120,7 +125,8 @@ class ECCommutativeCipher {
   // Use this when the key is stored securely to be used at different steps of
   // the protocol in the same session or by multiple processes.
   // Returns INVALID_ARGUMENT status instead if the private_key is not valid for
-  // the given curve or the curve_id is not valid.
+  // the given curve, the curve_id is not valid, or hash_type is not supported
+  // for the given curve.
   // Returns INTERNAL status when crypto operations are not successful.
   static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>> CreateFromKey(
       int curve_id, absl::string_view key_bytes, HashType hash_type);
@@ -132,6 +138,8 @@ class ECCommutativeCipher {
   // the given seed and index.  This will deterministically generate a key and
   // this should not be re-used across multiple sessions.  The seed should be a
   // cryptographically strong random string of at least 16 bytes.
+  // Returns INVALID_ARGUMENT status if the curve_id is not valid, the seed is
+  // too short, or hash_type is not supported for the given curve.
   // Returns INTERNAL status when crypto operations are not successful.
   static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
   CreateWithKeyFromSeed(int curve_id, absl::string_view seed_bytes,

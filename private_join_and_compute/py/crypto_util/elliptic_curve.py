@@ -14,7 +14,7 @@
 
 """Module for elliptic curve related classes."""
 
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 from private_join_and_compute.py.crypto_util import converters
 from private_join_and_compute.py.crypto_util import ssl_util
@@ -27,6 +27,11 @@ from private_join_and_compute.py.crypto_util.supported_hashes import HashType
 ffi = ssl_util.ffi
 
 POINT_CONVERSION_COMPRESSED = 2
+EC_COMMUTATIVE_CIPHER_DST = b'ECCommutativeCipher'
+_SSWU_RO_SUPPORTED_CURVE_IDS = frozenset((
+    SupportedCurve.SECP256R1.id,
+    SupportedCurve.SECP384R1.id,
+))
 
 
 class ECPoint(object):
@@ -99,6 +104,68 @@ class ECPoint(object):
     p = ssl_util.ssl.EC_POINT_new(group)
     ssl_util.ssl.EC_POINT_set_to_infinity(group, p)
     return ECPoint(group, p)
+
+  @classmethod
+  def FromSswuRoHash(
+      cls,
+      group: Any,
+      curve_id: int,
+      msg_bytes: bytes,
+      dst: bytes,
+  ) -> 'ECPoint':
+    """Hashes msg_bytes to an ECPoint using RFC 9380 SSWU_RO.
+
+    Args:
+      group: the EC_GROUP for the curve.
+      curve_id: the OpenSSL curve NID.
+      msg_bytes: input message bytes to hash.
+      dst: domain separation tag bytes.
+
+    Returns:
+      An ECPoint on the elliptic curve defined by group.
+
+    Raises:
+      ValueError: If curve_id does not support SSWU_RO or BoringSSL
+        hash-to-curve fails.
+    """
+    raw_point = ssl_util.ssl.EC_POINT_new(group)
+    try:
+      ssl_util.ssl.EC_POINT_set_to_infinity(group, raw_point)
+      if curve_id == SupportedCurve.SECP256R1.id:
+        ret = ssl_util.ssl.EC_hash_to_curve_p256_xmd_sha256_sswu(
+            group,
+            raw_point,
+            ffi.from_buffer('const uint8_t[]', dst),
+            len(dst),
+            ffi.from_buffer('const uint8_t[]', msg_bytes),
+            len(msg_bytes),
+        )
+      elif curve_id == SupportedCurve.SECP384R1.id:
+        ret = ssl_util.ssl.EC_hash_to_curve_p384_xmd_sha384_sswu(
+            group,
+            raw_point,
+            ffi.from_buffer('const uint8_t[]', dst),
+            len(dst),
+            ffi.from_buffer('const uint8_t[]', msg_bytes),
+            len(msg_bytes),
+        )
+      else:
+        raise ValueError(
+            f'Curve {curve_id} does not support HashToCurveSswuRo.'
+        )
+      if ret != 1:
+        raise ValueError(f'HashToCurveSswuRo failed for curve {curve_id}.')
+    except AssertionError as err:
+      ssl_util.ssl.EC_POINT_free(raw_point)
+      raise ValueError(
+          f'HashToCurveSswuRo failed for curve {curve_id}: {err}'
+      ) from err
+    except Exception:
+      ssl_util.ssl.EC_POINT_free(raw_point)
+      raise
+    point = cls(group, raw_point)
+    point.CheckValidity()
+    return point
 
   @classmethod
   def _EmptyPoint(cls, group):
@@ -223,10 +290,22 @@ class EllipticCurve(object):
       curve_id: Union[int, SupportedCurve],
       hash_type: Optional[HashType] = None,
   ):
+    # So that garbage collection doesn't collect ssl before this object.
+    self.ssl = ssl_util.ssl
+    self._group = None
     if isinstance(curve_id, SupportedCurve):
       curve_id = curve_id.id
     if hash_type is None:
-      hash_type = HashType.SHA512  # pyrefly: ignore[missing-attribute]
+      hash_type = HashType.SHA512
+    if (
+        hash_type == HashType.SSWU_RO
+        and curve_id not in _SSWU_RO_SUPPORTED_CURVE_IDS
+    ):
+      raise ValueError(
+          f'SSWU_RO hash type is not supported for curve_id {curve_id}; '
+          'supported curves are secp256r1 (415) and secp384r1 (715).'
+      )
+    self._curve_id = curve_id
     self._hash_type = hash_type
     self._group = ssl_util.ssl.EC_GROUP_new_by_curve_name(curve_id)
     with TempBNs(p=None, a=None, b=None, order=None) as bn:
@@ -244,15 +323,37 @@ class EllipticCurve(object):
       self._a = ssl_util.BnToLong(bn.a)
       self._b = ssl_util.BnToLong(bn.b)
       self._p_sub_one_div_by_two = (self._p - 1) >> 1
-    # So that garbage collection doesn't collect ssl before this object.
-    self.ssl = ssl_util.ssl
 
   def __del__(self):
-    self.ssl.EC_GROUP_free(self._group)
+    if self._group is not None:
+      self.ssl.EC_GROUP_free(self._group)
 
   def GetPointByHashingToCurve(self, m: Union[int, bytes]) -> ECPoint:
     """Hashes m into the elliptic curve."""
+    if self._hash_type == HashType.SSWU_RO:
+      return self.HashToCurveSswuRo(m)
     return ECPoint.FromPoint(self.group, *self.HashToCurve(m))
+
+  def HashToCurveSswuRo(
+      self,
+      m: Union[int, bytes],
+      dst: bytes = EC_COMMUTATIVE_CIPHER_DST,
+  ) -> ECPoint:
+    """Hashes m to a point on the curve using RFC 9380 SSWU_RO.
+
+    Args:
+      m: Input message as bytes or int.
+      dst: Domain separation tag bytes. Defaults to EC_COMMUTATIVE_CIPHER_DST.
+
+    Returns:
+      An ECPoint on this elliptic curve.
+
+    Raises:
+      ValueError: If this curve does not support SSWU_RO or BoringSSL
+        hash-to-curve fails.
+    """
+    msg_bytes = m if isinstance(m, bytes) else converters.LongToBytes(m)
+    return ECPoint.FromSswuRoHash(self._group, self._curve_id, msg_bytes, dst)
 
   def GetPointFromLong(self, m_long: int) -> ECPoint:
     """Converts the given compressed point (m_long) into ECPoint."""
@@ -297,6 +398,11 @@ class EllipticCurve(object):
     Returns:
       A point (x, y) on this elliptic curve.
     """
+    if self._hash_type == HashType.SSWU_RO:
+      raise ValueError(
+          'HashToCurve only supports try-and-increment hash types; use'
+          ' GetPointByHashingToCurve or HashToCurveSswuRo for SSWU_RO.'
+      )
     x = ssl_util.RandomOracle(m, self._p, hash_type=self._hash_type)
     y2 = self.ComputeYSquare(x)
 
@@ -337,9 +443,13 @@ class ECKey(object):
       priv_key_bytes: Optional[bytes] = None,
       hash_type: Optional[HashType] = None,
   ):
+    # So that garbage collection doesn't collect ssl before this object.
+    self.ssl = ssl_util.ssl
+    self._key = None
     if isinstance(curve_id, SupportedCurve):
       curve_id = curve_id.id
     self._curve_id = curve_id
+    self._ec = EllipticCurve(curve_id, hash_type=hash_type)
     self._key = ssl_util.ssl.EC_KEY_new_by_curve_name(curve_id)
     if priv_key_bytes:
       ssl_util.ssl.EC_KEY_set_private_key(
@@ -352,15 +462,13 @@ class ECKey(object):
     self._priv_key_bn = ssl_util.ssl.EC_KEY_get0_private_key(self._key)
     self._priv_key_bytes = ssl_util.BnToBytes(self._priv_key_bn)
     self._priv_key_bignum = BigNum.FromBytes(self._priv_key_bytes)
-    self._ec = EllipticCurve(curve_id, hash_type=hash_type)
     self._decrypt_key = self._priv_key_bignum.ModInverse(
         BigNum.FromLongNumber(self._ec.order)
     )
-    # So that garbage collection doesn't collect ssl before this object.
-    self.ssl = ssl_util.ssl
 
   def __del__(self):
-    self.ssl.EC_KEY_free(self._key)
+    if self._key is not None:
+      self.ssl.EC_KEY_free(self._key)
 
   def _Check(self):
     if 0 == ssl_util.ssl.EC_KEY_check_key(self._key):

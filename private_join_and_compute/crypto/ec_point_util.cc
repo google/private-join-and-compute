@@ -46,16 +46,27 @@ StatusOr<std::string> ECPointUtil::GetRandomCurvePoint() {
 
 StatusOr<std::string> ECPointUtil::HashToCurve(
     absl::string_view input, ECCommutativeCipher::HashType hash_type) {
-  if (hash_type == ECCommutativeCipher::HashType::SHA512) {
-    PJC_ASSIGN_OR_RETURN(ECPoint point,
-                         group_.GetPointByHashingToCurveSha512(input));
-    return point.ToBytesCompressed();
-  }
-
-  if (hash_type == ECCommutativeCipher::HashType::SHA256) {
-    PJC_ASSIGN_OR_RETURN(ECPoint point,
-                         group_.GetPointByHashingToCurveSha256(input));
-    return point.ToBytesCompressed();
+  switch (hash_type) {
+    case ECCommutativeCipher::HashType::SHA256: {
+      PJC_ASSIGN_OR_RETURN(ECPoint point,
+                           group_.GetPointByHashingToCurveSha256(input));
+      return point.ToBytesCompressed();
+    }
+    case ECCommutativeCipher::HashType::SHA384: {
+      PJC_ASSIGN_OR_RETURN(ECPoint point,
+                           group_.GetPointByHashingToCurveSha384(input));
+      return point.ToBytesCompressed();
+    }
+    case ECCommutativeCipher::HashType::SHA512: {
+      PJC_ASSIGN_OR_RETURN(ECPoint point,
+                           group_.GetPointByHashingToCurveSha512(input));
+      return point.ToBytesCompressed();
+    }
+    case ECCommutativeCipher::HashType::SSWU_RO: {
+      PJC_ASSIGN_OR_RETURN(ECPoint point, group_.GetPointByHashingToCurveSswuRo(
+                                              input, kEcCommutativeCipherDst));
+      return point.ToBytesCompressed();
+    }
   }
 
   return InvalidArgumentError("Invalid hash type.");

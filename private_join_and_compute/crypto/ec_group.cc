@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -32,6 +33,9 @@
 namespace private_join_and_compute {
 
 namespace {
+
+constexpr int kMinSupportedCurveOrderBits = 224;
+constexpr int kWeakCurveMaxOrderBits = 256;
 
 // Returns a group using the predefined underlying operations suggested by
 // OpenSSL.
@@ -129,27 +133,72 @@ ECGroup::ECGroup(Context* context, ECGroupPtr group, BigNum order,
       curve_params_(std::move(curve_params)),
       p_minus_one_over_two_(std::move(p_minus_one_over_two)) {}
 
+absl::Status ECGroup::ValidateCurveOrderBitLength(int order_bit_length) {
+  if (order_bit_length < kMinSupportedCurveOrderBits) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "ECGroup::Create - Curve order bit length ", order_bit_length,
+        " is below the minimum supported security level of ",
+        kMinSupportedCurveOrderBits, " bits."));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<ECGroup> ECGroup::CreateFromGroup(ECGroupPtr group, int curve_id,
+                                                 Context* context) {
+  absl::StatusOr<BigNum> order = CreateOrder(group.get(), context);
+  if (!order.ok()) {
+    return order.status();
+  }
+  const int order_bit_length = order->BitLength();
+  if (absl::Status status = ValidateCurveOrderBitLength(order_bit_length);
+      !status.ok()) {
+    return status;
+  }
+  if (order_bit_length <= kWeakCurveMaxOrderBits) {
+    LOG_FIRST_N(INFO, 1)
+        << "Curve ID " << curve_id << " has order bit length "
+        << order_bit_length
+        << "; prefer NID_secp384r1 (715) or NID_secp521r1 (716).";
+  }
+  absl::StatusOr<BigNum> cofactor = CreateCofactor(group.get(), context);
+  if (!cofactor.ok()) {
+    return cofactor.status();
+  }
+  absl::StatusOr<CurveParams> params = CreateCurveParams(group.get(), context);
+  if (!params.ok()) {
+    return params.status();
+  }
+  BigNum p_minus_one_over_two = GetPMinusOneOverTwo(*params, context);
+  return ECGroup(context, std::move(group), *std::move(order),
+                 *std::move(cofactor), *std::move(params),
+                 std::move(p_minus_one_over_two));
+}
+
 absl::StatusOr<ECGroup> ECGroup::Create(int curve_id, Context* context) {
   absl::StatusOr<ECGroupPtr> g = CreateGroup(curve_id);
   if (!g.ok()) {
     return g.status();
   }
-  absl::StatusOr<BigNum> order = CreateOrder(g->get(), context);
-  if (!order.ok()) {
-    return order.status();
+  return CreateFromGroup(*std::move(g), curve_id, context);
+}
+
+bool ECGroup::IsWeakCurve(int curve_id) {
+  absl::StatusOr<ECGroupPtr> group = CreateGroup(curve_id);
+  if (!group.ok()) {
+    return true;
   }
-  absl::StatusOr<BigNum> cofactor = CreateCofactor(g->get(), context);
-  if (!cofactor.ok()) {
-    return cofactor.status();
+  BigNum::BignumPtr order(BN_new());
+  if (order == nullptr) {
+    return true;
   }
-  absl::StatusOr<CurveParams> params = CreateCurveParams(g->get(), context);
-  if (!params.ok()) {
-    return params.status();
+  Context::BnCtxPtr bn_ctx(BN_CTX_new());
+  if (bn_ctx == nullptr) {
+    return true;
   }
-  BigNum p_minus_one_over_two = GetPMinusOneOverTwo(*params, context);
-  return ECGroup(context, *std::move(g), *std::move(order),
-                 *std::move(cofactor), *std::move(params),
-                 std::move(p_minus_one_over_two));
+  if (EC_GROUP_get_order(group->get(), order.get(), bn_ctx.get()) != 1) {
+    return true;
+  }
+  return BN_num_bits(order.get()) <= kWeakCurveMaxOrderBits;
 }
 
 absl::StatusOr<ECGroup> ECGroup::Clone(Context* context) const {

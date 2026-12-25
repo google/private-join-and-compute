@@ -16,8 +16,11 @@
 #include "private_join_and_compute/crypto/context.h"
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
@@ -25,6 +28,12 @@
 #include "private_join_and_compute/crypto/openssl_init.h"
 
 namespace private_join_and_compute {
+
+namespace {
+
+constexpr int kHmacSha512Bits = 512;
+
+}  // namespace
 
 std::string OpenSSLErrorString() {
   char buf[256];
@@ -144,25 +153,62 @@ BigNum Context::RandomOracleSha256(absl::string_view x,
 BigNum Context::PRF(absl::string_view key, absl::string_view data,
                     const BigNum& max_value) {
   CHECK_GE(key.size() * 8, 80u);
-  CHECK_LE(max_value.BitLength(), 512)
-      << "The requested output length is not supported. The maximum "
-         "supported output length is 512. The requested output length is "
-      << max_value.BitLength();
-  CRYPTO_CHECK(1 == HMAC_Init_ex(&hmac_ctx_, key.data(), key.size(),
-                                 EVP_sha512(), nullptr));
-  CRYPTO_CHECK(1 ==
-               HMAC_Update(&hmac_ctx_,
-                           reinterpret_cast<const unsigned char*>(data.data()),
-                           data.size()));
-  unsigned int md_len;
-  unsigned char hash[EVP_MAX_MD_SIZE];
-  CRYPTO_CHECK(1 == HMAC_Final(&hmac_ctx_, hash, &md_len));
-  BigNum hash_bn(bn_ctx_.get(), hash, md_len);
-  BigNum hash_bn_reduced = hash_bn.GetLastNBits(max_value.BitLength());
-  if (hash_bn_reduced < max_value) {
-    return hash_bn_reduced;
-  } else {
-    return Context::PRF(key, hash_bn.ToBytes(), max_value);
+  const int max_bit_length = max_value.BitLength();
+  if (max_bit_length <= kHmacSha512Bits) {
+    CRYPTO_CHECK(1 == HMAC_Init_ex(&hmac_ctx_, key.data(), key.size(),
+                                   EVP_sha512(), nullptr));
+    CRYPTO_CHECK(
+        1 == HMAC_Update(&hmac_ctx_,
+                         reinterpret_cast<const unsigned char*>(data.data()),
+                         data.size()));
+    unsigned int md_len;
+    unsigned char hash[EVP_MAX_MD_SIZE];
+    CRYPTO_CHECK(1 == HMAC_Final(&hmac_ctx_, hash, &md_len));
+    BigNum hash_bn(bn_ctx_.get(), hash, md_len);
+    BigNum hash_bn_reduced = hash_bn.GetLastNBits(max_bit_length);
+    if (hash_bn_reduced < max_value) {
+      return hash_bn_reduced;
+    } else {
+      return Context::PRF(key, hash_bn.ToBytes(), max_value);
+    }
+  }
+
+  // Expand deterministically via counter-mode HMAC-SHA512 for > 512-bit ranges
+  // (e.g., P-521 order) while preserving bit-for-bit compatibility for
+  // bit lengths <= 512 above.
+  const uint32_t num_blocks = static_cast<uint32_t>(
+      (max_bit_length + kHmacSha512Bits - 1) / kHmacSha512Bits);
+  std::string current_data(data);
+  while (true) {
+    std::string expanded_bytes;
+    expanded_bytes.reserve(static_cast<size_t>(num_blocks) *
+                           SHA512_DIGEST_LENGTH);
+    for (uint32_t block_index = 1; block_index <= num_blocks; ++block_index) {
+      unsigned char counter_bytes[4] = {
+          static_cast<unsigned char>((block_index >> 24) & 0xff),
+          static_cast<unsigned char>((block_index >> 16) & 0xff),
+          static_cast<unsigned char>((block_index >> 8) & 0xff),
+          static_cast<unsigned char>(block_index & 0xff),
+      };
+      CRYPTO_CHECK(1 == HMAC_Init_ex(&hmac_ctx_, key.data(), key.size(),
+                                     EVP_sha512(), nullptr));
+      CRYPTO_CHECK(
+          1 == HMAC_Update(&hmac_ctx_, counter_bytes, sizeof(counter_bytes)));
+      CRYPTO_CHECK(1 == HMAC_Update(&hmac_ctx_,
+                                    reinterpret_cast<const unsigned char*>(
+                                        current_data.data()),
+                                    current_data.size()));
+      unsigned int md_len = 0;
+      unsigned char hash[EVP_MAX_MD_SIZE];
+      CRYPTO_CHECK(1 == HMAC_Final(&hmac_ctx_, hash, &md_len));
+      expanded_bytes.append(reinterpret_cast<const char*>(hash), md_len);
+    }
+    BigNum hash_bn(bn_ctx_.get(), expanded_bytes);
+    BigNum hash_bn_reduced = hash_bn.GetLastNBits(max_bit_length);
+    if (hash_bn_reduced < max_value) {
+      return hash_bn_reduced;
+    }
+    current_data = std::move(expanded_bytes);
   }
 }
 

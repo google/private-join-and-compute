@@ -20,7 +20,7 @@ from private_join_and_compute.py.crypto_util import elliptic_curve
 from private_join_and_compute.py.crypto_util import supported_hashes
 
 NID_secp224r1 = 713  # pylint: disable=invalid-name
-DEFAULT_CURVE_ID = NID_secp224r1
+DEFAULT_CURVE_ID = 715  # OpenSSL NID_secp384r1
 POINT_CONVERSION_COMPRESSED = 2
 
 
@@ -68,6 +68,19 @@ class EcCipher(object):
     """
     ec_point = self._ec_key.elliptic_curve.GetPointByHashingToCurve(id_bytes)
     return self.EncryptPoint(ec_point)
+
+  def HashToTheCurve(self, id_bytes: bytes) -> bytes:
+    """Hashes the client id to a compressed encoded point on the curve.
+
+    Args:
+      id_bytes: a client id encoded as bytes.
+
+    Returns:
+      The compressed encoded EC Point in bytes.
+    """
+    return self._ec_key.elliptic_curve.GetPointByHashingToCurve(
+        id_bytes
+    ).GetAsBytes()
 
   def EncryptPoint(self, ec_point) -> bytes:
     """Encrypts a point on the curve.

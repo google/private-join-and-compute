@@ -73,6 +73,50 @@ class EcCommutativeCipherTest(unittest.TestCase):
     enc_id2 = sha512_cipher.Encrypt(user_id)
     self.assertNotEqual(enc_id1, enc_id2)
 
+  def testDefaultCurveIsSecp384r1(self):
+    self.assertEqual(
+        ec_cipher.DEFAULT_CURVE_ID,
+        supported_curves.SupportedCurve.SECP384R1.id,
+    )
+    default_cipher = ec_cipher.EcCipher()
+    self.assertEqual(
+        default_cipher.ec_key.curve_id,
+        supported_curves.SupportedCurve.SECP384R1.id,
+    )
+
+  def testSswuRoCommutativeEncryption(self):
+    for curve in (
+        supported_curves.SupportedCurve.SECP256R1,
+        supported_curves.SupportedCurve.SECP384R1,
+    ):
+      cipher1 = ec_cipher.EcCipher(
+          curve_id=curve.id,
+          hash_type=supported_hashes.HashType.SSWU_RO,
+      )
+      cipher2 = ec_cipher.EcCipher(
+          curve_id=curve.id,
+          hash_type=supported_hashes.HashType.SSWU_RO,
+      )
+      user_id = b'7402039857096829483572943875209348524958235824'
+      enc1 = cipher1.Encrypt(user_id)
+      enc2 = cipher2.Encrypt(user_id)
+      self.assertEqual(cipher2.ReEncrypt(enc1), cipher1.ReEncrypt(enc2))
+      self.assertEqual(
+          cipher1.DecryptReEncryptedId(enc1),
+          cipher1.HashToTheCurve(user_id),
+      )
+
+  def testSswuRoRejectsUnsupportedCurves(self):
+    for curve_id in (
+        ec_cipher.NID_secp224r1,
+        supported_curves.SupportedCurve.SECP521R1.id,
+    ):
+      with self.assertRaisesRegex(ValueError, 'SSWU_RO'):
+        ec_cipher.EcCipher(
+            curve_id=curve_id,
+            hash_type=supported_hashes.HashType.SSWU_RO,
+        )
+
 
 if __name__ == '__main__':
   unittest.main()

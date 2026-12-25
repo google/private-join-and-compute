@@ -33,7 +33,20 @@ namespace private_join_and_compute {
 
 namespace {
 
-constexpr absl::string_view kEcCommutativeCipherDst = "ECCommutativeCipher";
+// Validates that hash_type is recognized and supported for curve_id.
+absl::Status ValidateHashTypeForCurve(int curve_id,
+                                      ECCommutativeCipher::HashType hash_type) {
+  if (!ECCommutativeCipher::ValidateHashType(hash_type)) {
+    return absl::InvalidArgumentError("Invalid hash type.");
+  }
+  if (hash_type == ECCommutativeCipher::SSWU_RO &&
+      curve_id != NID_X9_62_prime256v1 && curve_id != NID_secp384r1) {
+    return absl::InvalidArgumentError(
+        "SSWU_RO hash type is only supported for NID_X9_62_prime256v1 and "
+        "NID_secp384r1.");
+  }
+  return absl::OkStatus();
+}
 
 // Invert private scalar using Fermat's Little Theorem to avoid side-channel
 // attacks. This avoids the caveat of ModInverseBlinded, namely that the
@@ -77,13 +90,14 @@ bool ECCommutativeCipher::ValidateHashType(int hash_type) {
 
 absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
 ECCommutativeCipher::CreateWithNewKey(int curve_id, HashType hash_type) {
-  std::unique_ptr<Context> context = std::make_unique<Context>();
+  if (absl::Status hash_status = ValidateHashTypeForCurve(curve_id, hash_type);
+      !hash_status.ok()) {
+    return hash_status;
+  }
+  auto context = std::make_unique<Context>();
   absl::StatusOr<ECGroup> group = ECGroup::Create(curve_id, context.get());
   if (!group.ok()) {
     return group.status();
-  }
-  if (!ECCommutativeCipher::ValidateHashType(hash_type)) {
-    return absl::InvalidArgumentError("Invalid hash type.");
   }
   BigNum private_key = group->GeneratePrivateKey();
   return std::unique_ptr<ECCommutativeCipher>(
@@ -94,7 +108,11 @@ ECCommutativeCipher::CreateWithNewKey(int curve_id, HashType hash_type) {
 absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
 ECCommutativeCipher::CreateFromKey(int curve_id, absl::string_view key_bytes,
                                    HashType hash_type) {
-  std::unique_ptr<Context> context = std::make_unique<Context>();
+  if (absl::Status hash_status = ValidateHashTypeForCurve(curve_id, hash_type);
+      !hash_status.ok()) {
+    return hash_status;
+  }
+  auto context = std::make_unique<Context>();
   absl::StatusOr<ECGroup> group = ECGroup::Create(curve_id, context.get());
   if (!group.ok()) {
     return group.status();
@@ -107,8 +125,10 @@ absl::StatusOr<std::unique_ptr<ECCommutativeCipher>>
 ECCommutativeCipher::CreateFromKey(int curve_id, absl::string_view key_bytes,
                                    HashType hash_type, ECGroup group,
                                    std::unique_ptr<Context> context) {
-  if (!ECCommutativeCipher::ValidateHashType(hash_type)) {
-    return absl::InvalidArgumentError("Invalid hash type.");
+  if (absl::Status hash_status =
+          ValidateHashTypeForCurve(group.GetCurveId(), hash_type);
+      !hash_status.ok()) {
+    return hash_status;
   }
   BigNum private_key = context->CreateBigNum(key_bytes);
   auto status = group.CheckPrivateKey(private_key);
@@ -124,16 +144,17 @@ ECCommutativeCipher::CreateWithKeyFromSeed(int curve_id,
                                            absl::string_view seed_bytes,
                                            absl::string_view tag_bytes,
                                            HashType hash_type) {
-  std::unique_ptr<Context> context = std::make_unique<Context>();
-  absl::StatusOr<ECGroup> group = ECGroup::Create(curve_id, context.get());
-  if (!group.ok()) {
-    return group.status();
-  }
   if (seed_bytes.size() < 16) {
     return absl::InvalidArgumentError("Seed is too short.");
   }
-  if (!ECCommutativeCipher::ValidateHashType(hash_type)) {
-    return absl::InvalidArgumentError("Invalid hash type.");
+  if (absl::Status hash_status = ValidateHashTypeForCurve(curve_id, hash_type);
+      !hash_status.ok()) {
+    return hash_status;
+  }
+  auto context = std::make_unique<Context>();
+  absl::StatusOr<ECGroup> group = ECGroup::Create(curve_id, context.get());
+  if (!group.ok()) {
+    return group.status();
   }
   BigNum private_key = context->PRF(seed_bytes, tag_bytes, group->GetOrder());
   if (absl::Status status = group->CheckPrivateKey(private_key); !status.ok()) {
