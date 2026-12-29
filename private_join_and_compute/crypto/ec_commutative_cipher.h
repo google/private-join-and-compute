@@ -134,6 +134,22 @@ class ECCommutativeCipher {
       int curve_id, absl::string_view key_bytes, HashType hash_type,
       ECGroup group, std::unique_ptr<Context> context);
 
+  // Same as above, but accepts the private key directly as a BigNum without
+  // serializing key bytes to a plain std::string. Safe to call with a BigNum
+  // created from any Context (including one that is later destroyed), as the
+  // scalar is duplicated and bound to the cipher's internal Context.
+  // For the 5-argument overload, `group` must have been created with
+  // `context.get()`.
+  // Returns INVALID_ARGUMENT if `context` is null, `curve_id` does not match
+  // `group.GetCurveId()`, `private_key` is not in [1, order), or `hash_type`
+  // is not supported for the curve. Returns INTERNAL if OpenSSL operations
+  // (such as BN_dup) fail.
+  static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>> CreateFromKey(
+      int curve_id, const BigNum& private_key, HashType hash_type);
+  static absl::StatusOr<std::unique_ptr<ECCommutativeCipher>> CreateFromKey(
+      int curve_id, const BigNum& private_key, HashType hash_type,
+      ECGroup group, std::unique_ptr<Context> context);
+
   // Creates an ECCommutativeCipher object with a new private key generated from
   // the given seed and index.  This will deterministically generate a key and
   // this should not be re-used across multiple sessions.  The seed should be a
@@ -275,6 +291,20 @@ class ECCommutativeCipher {
 
   // Returns the private key bytes so the key can be stored and reused.
   std::string GetPrivateKeyBytes() const;
+
+  // Returns an owning duplicate of the private key scalar, independent of this
+  // cipher's internal Context and automatically cleansed on destruction.
+  // Returns INTERNAL if OpenSSL operations (such as BN_dup) fail.
+  //
+  // This method is thread-safe.
+  absl::StatusOr<BigNum::BignumPtr> DuplicatePrivateKey() const;
+
+  // Returns true if `other` uses the same curve and has the same private key
+  // scalar as this cipher, using a constant-time comparison without leaving
+  // uncleared key bytes on the heap or stack.
+  //
+  // This method is thread-safe.
+  bool HasSamePrivateKey(const ECCommutativeCipher& other) const;
 
   // Returns the order of the group.
   const BigNum& GetOrder() const;
