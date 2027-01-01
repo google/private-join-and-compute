@@ -89,7 +89,7 @@ ReadClientDatasetFromFile(absl::string_view client_data_filename,
 
 // Splits a CSV line using ',' as a delimiter, and returns a vector of
 // associated strings.
-std::vector<std::string> SplitCsvLine(const std::string& line);
+std::vector<std::string> SplitCsvLine(absl::string_view line);
 
 }  // namespace private_join_and_compute
 #endif  // PRIVATE_JOIN_AND_COMPUTE_DATA_UTIL_H_
